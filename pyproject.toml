@@ -1,0 +1,22 @@
+[project]
+name = "sales-chatbot"
+version = "1.0.0"
+description = "Retrieval-based sales assistant: a fine-tuned classifier and semantic search pick a reply from a bank of salesperson replies in a public dataset."
+requires-python = ">=3.9"
+readme = "README.md"
+authors = [{ name = "Avit Brian Mugisha" }]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py39"
+extend-exclude = ["notebooks"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]
+
+[tool.ruff.lint.per-file-ignores]
+# SVG markup reads better on one line per element
+"salesbot/charts.py" = ["E501"]
