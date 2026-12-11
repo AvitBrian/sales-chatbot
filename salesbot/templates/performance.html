@@ -4,10 +4,8 @@
 {% macro ci(r) %}{{ '%.0f'|format(r.ci95[0] * 100) }}–{{ '%.0f'|format(r.ci95[1] * 100) }}%{% endmacro %}
 {% block content %}
 <div class="page page--wide">
-  <div class="page__head">
-    <h1>Performance</h1>
-    <p>How often each method returns the right reply for customer messages the models never saw in training.</p>
-  </div>
+  <h1>Performance</h1>
+  <p class="lede">How often each method returns the right reply for customer messages the models never saw in training.</p>
 
   {% if not metrics %}
   <div class="empty">

@@ -2,10 +2,8 @@
 {% block title %}How it works{% endblock %}
 {% block content %}
 <div class="page prose">
-  <div class="page__head">
-    <h1>How it works</h1>
-    <p>A retrieval-based assistant: it never writes new text, it picks the best existing reply.</p>
-  </div>
+  <h1>How it works</h1>
+  <p class="lede">The assistant never writes new text. It picks the best existing reply from a bank of real salesperson replies.</p>
 
   <h2>Where the replies come from</h2>
   <p>Every reply is a salesperson's sentence from the <a href="https://huggingface.co/datasets/goendalf666/sales-conversations">sales-conversations</a> dataset on Hugging Face. Because the bank is fixed, the assistant cannot mention real products, prices or stock.</p>
@@ -17,7 +15,23 @@
     <li><strong>Semantic search.</strong> A sentence-embedding model (all-MiniLM-L6-v2) compares the meaning of the message with every reply.</li>
     <li><strong>Agreement rule.</strong> If the classifier's first choice is among the {{ top_k }} closest replies by meaning, the app returns it. Otherwise it returns the closest semantic match, so a confident but off-topic guess never gets through.</li>
   </ol>
-  <p>Each reply in the chat shows which case applied and lets you open the other candidates both methods considered.</p>
+
+  <section class="inspect" aria-labelledby="inspect-title">
+    <h2 id="inspect-title">See how a reply is chosen</h2>
+    <form class="inspect__form" id="inspect" data-api="{{ url_for('main.api_predict') }}">
+      <label for="inspect-message" class="visually-hidden">Customer message</label>
+      <input id="inspect-message" type="text" maxlength="{{ max_chars }}" placeholder="Write a customer message" autocomplete="off" required>
+      <button class="button" type="submit">Show the choice</button>
+    </form>
+    <div class="inspect__result" id="inspect-result" hidden>
+      <p class="inspect__reply" id="inspect-reply"></p>
+      <p class="inspect__how"><span class="method" id="inspect-method"></span> <span class="muted" id="inspect-similarity"></span></p>
+      <div class="inspect__lists">
+        <div><h3>Classifier, by confidence</h3><ol id="inspect-classifier"></ol></div>
+        <div><h3>Semantic search, by similarity</h3><ol id="inspect-semantic"></ol></div>
+      </div>
+    </div>
+  </section>
 
   <h2>Measuring it</h2>
   <p>Conversations are split 70/15/15 by conversation, so turns of one conversation never sit in both training and test data. The <a href="{{ url_for('main.performance') }}">Performance</a> page compares every method, and two TF-IDF baselines, on the held-out messages.</p>
@@ -26,4 +40,5 @@
   <p><code>POST /api/v1/predict</code> with <code>{"message": "..."}</code> returns the reply, how it was chosen, its similarity and the top candidates of each method. <code>GET /healthz</code> reports whether the models are loaded.</p>
   <p class="muted small">Version {{ version }} · <a href="https://github.com/AvitBrian/sales-chatbot">Source on GitHub</a></p>
 </div>
+<script src="{{ url_for('static', filename='js/inspect.js') }}"></script>
 {% endblock %}
