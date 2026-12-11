@@ -2,23 +2,19 @@
 {% block main_attrs %} class="chat"{% endblock %}
 {% block content %}
 <div class="page chat__page">
-  <div class="page__head chat__head">
-    <div>
-      <h1>Talk to the sales assistant</h1>
-      <p>Write as a customer. Each reply is picked from a bank of real salesperson replies, and you can see why.</p>
+  <div class="chat__head">
+    <h1>Talk to the sales assistant</h1>
+    <div class="chat__tools">
+      <p class="status" id="status" data-health="{{ url_for('main.healthz') }}" role="status"><span class="status__dot"></span><span class="status__text">Checking</span></p>
+      <button type="button" class="button button--secondary button--small" id="reset" hidden>New chat</button>
     </div>
-    <button type="button" class="button button--secondary button--small" id="reset" hidden>New chat</button>
   </div>
-  <p class="status" id="status" data-health="{{ url_for('main.healthz') }}" role="status"><span class="status__dot"></span><span class="status__text">Checking the models…</span></p>
 
   <ol class="log" id="log" aria-live="polite">
     <li class="msg msg--bot" id="greeting">
-      <span class="avatar" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M2 3.5A1.5 1.5 0 0 1 3.5 2h9A1.5 1.5 0 0 1 14 3.5v6a1.5 1.5 0 0 1-1.5 1.5H7l-3 3v-3h-.5A1.5 1.5 0 0 1 2 9.5z"/></svg></span>
       <div class="msg__body">
-        <span class="msg__who">Assistant</span>
-        <p class="msg__text">Hi! Tell me what you're looking for and I'll help you find it.</p>
+        <p class="msg__text">Hi. Tell me what you're looking for and I'll help you find it.</p>
         <div class="examples" id="examples">
-          <span class="examples__label">Try one:</span>
           <button type="button" class="chip">I need a laptop for video editing</button>
           <button type="button" class="chip">Do you have anything to help me sleep better?</button>
           <button type="button" class="chip">Is it worth the price?</button>
@@ -33,14 +29,13 @@
   <form class="composer__form page" id="composer" data-api="{{ url_for('main.api_predict') }}">
     <label for="message" class="visually-hidden">Customer message</label>
     <div class="composer__box">
-      <textarea id="message" name="message" rows="1" maxlength="{{ max_chars }}" placeholder="Type a customer message" autocomplete="off" required></textarea>
+      <textarea id="message" name="message" rows="1" maxlength="{{ max_chars }}" placeholder="Write as a customer" autocomplete="off" required></textarea>
       <span class="composer__count" id="count" aria-live="polite"></span>
       <button type="submit" class="send" id="send" aria-label="Send">
         <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M.99 1.4a.75.75 0 0 1 .8-.1l13 6a.75.75 0 0 1 0 1.37l-13 6a.75.75 0 0 1-1.04-.85L2.3 8 .75 2.18a.75.75 0 0 1 .24-.78ZM3.67 8.75l-1.03 3.86L12.7 8 2.64 3.39l1.03 3.86H8a.75.75 0 0 1 0 1.5Z"/></svg>
       </button>
     </div>
   </form>
-  <p class="composer__note page"><span class="composer__keys">Enter sends, Shift+Enter adds a line. </span>Replies come from a fixed bank of dataset sentences, so the assistant cannot check real products or prices.</p>
 </div>
 
 <script src="{{ url_for('static', filename='js/chat.js') }}"></script>

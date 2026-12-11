@@ -3,19 +3,20 @@ from __future__ import annotations
 from collections.abc import Sequence
 from html import escape
 
-SERIES = ("#257de0", "#f47230")
-TEXT = "#1f2328"
-MUTED = "#59636e"
-GRID = "#d1d9e0"
-SURFACE = "#ffffff"
-FONT = "Mona Sans, -apple-system, BlinkMacSystemFont, Segoe UI, Noto Sans, Helvetica, Arial, sans-serif"
+# The page sets these variables for light and dark; the fallbacks are used in the README images.
+SERIES = ("var(--chart-1, #6b4a8a)", "var(--chart-2, #c2621f)")
+TEXT = "var(--ink, #2a1f31)"
+MUTED = "var(--muted, #6c5f6e)"
+GRID = "var(--border, #ddd4de)"
+SURFACE = "var(--chart-surface, #ffffff)"
+FONT = "Manrope, system-ui, sans-serif"
 
 
 def _svg(width: int, height: int, body: str, title: str) -> str:
     return (
         f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width} {height}" width="{width}" height="{height}" '
         f'role="img" aria-label="{escape(title)}" style="max-width:100%;height:auto;font-family:{FONT};font-size:12px">'
-        f'<title>{escape(title)}</title><rect width="{width}" height="{height}" fill="{SURFACE}"/>{body}</svg>'
+        f'<title>{escape(title)}</title><rect width="{width}" height="{height}" style="fill:{SURFACE}"/>{body}</svg>'
     )
 
 
@@ -45,11 +46,11 @@ def bar_chart(
     for i in range(5):
         tick = max_value * i / 4
         body.append(
-            f'<line x1="{x_of(tick):.1f}" y1="{top - 4}" x2="{x_of(tick):.1f}" y2="{top + plot_height + 4}" stroke="{GRID}" stroke-width="1"/>'
-            f'<text x="{x_of(tick):.1f}" y="{top + plot_height + 20}" fill="{MUTED}" text-anchor="middle">{fmt(tick)}</text>'
+            f'<line x1="{x_of(tick):.1f}" y1="{top - 4}" x2="{x_of(tick):.1f}" y2="{top + plot_height + 4}" style="stroke:{GRID}" stroke-width="1"/>'
+            f'<text x="{x_of(tick):.1f}" y="{top + plot_height + 20}" style="fill:{MUTED}" text-anchor="middle">{fmt(tick)}</text>'
         )
     body.append(
-        f'<text x="{left + plot_width / 2:.1f}" y="{height - 6}" fill="{MUTED}" text-anchor="middle">{escape(axis_label)}</text>'
+        f'<text x="{left + plot_width / 2:.1f}" y="{height - 6}" style="fill:{MUTED}" text-anchor="middle">{escape(axis_label)}</text>'
     )
 
     if len(series) > 1:
@@ -57,27 +58,27 @@ def bar_chart(
         legend_x = left
         for name, color in zip(series, SERIES):
             body.append(
-                f'<rect x="{legend_x}" y="14" width="10" height="10" rx="2" fill="{color}"/>'
-                f'<text x="{legend_x + 15}" y="23" fill="{TEXT}">{escape(name)}</text>'
+                f'<rect x="{legend_x}" y="14" width="10" height="10" rx="2" style="fill:{color}"/>'
+                f'<text x="{legend_x + 15}" y="23" style="fill:{TEXT}">{escape(name)}</text>'
             )
             legend_x += 15 + 7 * len(name) + 24
 
     group_y = top
     for label, values in rows:
         body.append(
-            f'<text x="{left - 10}" y="{group_y + group_height / 2 + 4:.1f}" fill="{TEXT}" text-anchor="end">{escape(label)}</text>'
+            f'<text x="{left - 10}" y="{group_y + group_height / 2 + 4:.1f}" style="fill:{TEXT}" text-anchor="end">{escape(label)}</text>'
         )
         for j, value in enumerate(values):
             bar_y = group_y + j * (bar_height + bar_gap)
             if value is None:
-                body.append(f'<text x="{left + 4}" y="{bar_y + bar_height - 3}" fill="{MUTED}">n/a</text>')
+                body.append(f'<text x="{left + 4}" y="{bar_y + bar_height - 3}" style="fill:{MUTED}">n/a</text>')
                 continue
             # At least 2 px wide, so a zero still shows as a sliver
             x_end = max(x_of(value), left + 2)
             body.append(
-                f'<path d="M{left},{bar_y} H{x_end - 3:.1f} q3,0 3,3 V{bar_y + bar_height - 3} q0,3 -3,3 H{left} Z" fill="{SERIES[j]}">'
+                f'<path d="M{left},{bar_y} H{x_end - 3:.1f} q3,0 3,3 V{bar_y + bar_height - 3} q0,3 -3,3 H{left} Z" style="fill:{SERIES[j]}">'
                 f"<title>{escape(label)}, {escape(series[j])}: {fmt(value)}</title></path>"
-                f'<text x="{x_end + 6:.1f}" y="{bar_y + bar_height - 3}" fill="{TEXT}">{fmt(value)}</text>'
+                f'<text x="{x_end + 6:.1f}" y="{bar_y + bar_height - 3}" style="fill:{TEXT}">{fmt(value)}</text>'
             )
         group_y += group_height + group_gap
     return _svg(width, height, "".join(body), title)

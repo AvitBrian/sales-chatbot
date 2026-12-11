@@ -82,7 +82,12 @@ def performance():
 
 @bp.get("/about")
 def about():
-    return render_template("about.html", version=__version__, top_k=current_app.extensions["salesbot.config"].top_k)
+    return render_template(
+        "about.html",
+        version=__version__,
+        top_k=current_app.extensions["salesbot.config"].top_k,
+        max_chars=_max_chars(),
+    )
 
 
 @bp.app_errorhandler(413)
