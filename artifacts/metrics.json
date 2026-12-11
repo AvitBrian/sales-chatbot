@@ -1,0 +1,404 @@
+{
+  "version": "1.0.0",
+  "top_k": 5,
+  "test_messages": 83,
+  "responses_in_bank": 496,
+  "test_replies_seen_in_training": {
+    "rate": 0.012,
+    "hits": 1,
+    "n": 83,
+    "ci95": [
+      0.0021,
+      0.0651
+    ]
+  },
+  "classifier": {
+    "top1": {
+      "rate": 0.0,
+      "hits": 0,
+      "n": 83,
+      "ci95": [
+        0.0,
+        0.0442
+      ]
+    },
+    "top5": {
+      "rate": 0.012,
+      "hits": 1,
+      "n": 83,
+      "ci95": [
+        0.0021,
+        0.0651
+      ]
+    },
+    "token_f1": 0.1704
+  },
+  "semantic": {
+    "top1": {
+      "rate": 0.3735,
+      "hits": 31,
+      "n": 83,
+      "ci95": [
+        0.2772,
+        0.481
+      ]
+    },
+    "top5": {
+      "rate": 0.5904,
+      "hits": 49,
+      "n": 83,
+      "ci95": [
+        0.4829,
+        0.6899
+      ]
+    },
+    "token_f1": 0.5687
+  },
+  "combined": {
+    "top1": {
+      "rate": 0.3735,
+      "hits": 31,
+      "n": 83,
+      "ci95": [
+        0.2772,
+        0.481
+      ]
+    },
+    "token_f1": 0.5687,
+    "answered_by": {
+      "semantic": {
+        "rate": 1.0,
+        "hits": 83,
+        "n": 83,
+        "ci95": [
+          0.9558,
+          1.0
+        ]
+      }
+    }
+  },
+  "agreement": {
+    "classifier_pick_in_semantic_top5": {
+      "rate": 0.0,
+      "hits": 0,
+      "n": 83,
+      "ci95": [
+        0.0,
+        0.0442
+      ]
+    },
+    "same_top1": {
+      "rate": 0.0,
+      "hits": 0,
+      "n": 83,
+      "ci95": [
+        0.0,
+        0.0442
+      ]
+    }
+  },
+  "baselines": {
+    "tfidf_response": {
+      "top1": {
+        "rate": 0.241,
+        "hits": 20,
+        "n": 83,
+        "ci95": [
+          0.1617,
+          0.3431
+        ]
+      },
+      "top5": {
+        "rate": 0.3614,
+        "hits": 30,
+        "n": 83,
+        "ci95": [
+          0.2663,
+          0.4688
+        ]
+      },
+      "token_f1": 0.4328
+    },
+    "tfidf_question": {
+      "top1": {
+        "rate": 0.012,
+        "hits": 1,
+        "n": 83,
+        "ci95": [
+          0.0021,
+          0.0651
+        ]
+      },
+      "top5": {
+        "rate": 0.012,
+        "hits": 1,
+        "n": 83,
+        "ci95": [
+          0.0021,
+          0.0651
+        ]
+      },
+      "token_f1": 0.3344
+    }
+  },
+  "experiments": {
+    "semantic_question": {
+      "top1": {
+        "rate": 0.012,
+        "hits": 1,
+        "n": 83,
+        "ci95": [
+          0.0021,
+          0.0651
+        ]
+      },
+      "top5": {
+        "rate": 0.012,
+        "hits": 1,
+        "n": 83,
+        "ci95": [
+          0.0021,
+          0.0651
+        ]
+      },
+      "token_f1": 0.3404
+    },
+    "combined_by_reply_seen": {
+      "seen": {
+        "rate": 0.0,
+        "hits": 0,
+        "n": 1,
+        "ci95": [
+          0.0,
+          0.7935
+        ]
+      },
+      "unseen": {
+        "rate": 0.378,
+        "hits": 31,
+        "n": 82,
+        "ci95": [
+          0.2808,
+          0.4862
+        ]
+      }
+    },
+    "agreement_k": {
+      "1": {
+        "rate": 0.3735,
+        "hits": 31,
+        "n": 83,
+        "ci95": [
+          0.2772,
+          0.481
+        ]
+      },
+      "2": {
+        "rate": 0.3735,
+        "hits": 31,
+        "n": 83,
+        "ci95": [
+          0.2772,
+          0.481
+        ]
+      },
+      "3": {
+        "rate": 0.3735,
+        "hits": 31,
+        "n": 83,
+        "ci95": [
+          0.2772,
+          0.481
+        ]
+      },
+      "4": {
+        "rate": 0.3735,
+        "hits": 31,
+        "n": 83,
+        "ci95": [
+          0.2772,
+          0.481
+        ]
+      },
+      "5": {
+        "rate": 0.3735,
+        "hits": 31,
+        "n": 83,
+        "ci95": [
+          0.2772,
+          0.481
+        ]
+      },
+      "6": {
+        "rate": 0.3735,
+        "hits": 31,
+        "n": 83,
+        "ci95": [
+          0.2772,
+          0.481
+        ]
+      },
+      "7": {
+        "rate": 0.3735,
+        "hits": 31,
+        "n": 83,
+        "ci95": [
+          0.2772,
+          0.481
+        ]
+      },
+      "8": {
+        "rate": 0.3735,
+        "hits": 31,
+        "n": 83,
+        "ci95": [
+          0.2772,
+          0.481
+        ]
+      },
+      "9": {
+        "rate": 0.3735,
+        "hits": 31,
+        "n": 83,
+        "ci95": [
+          0.2772,
+          0.481
+        ]
+      },
+      "10": {
+        "rate": 0.3735,
+        "hits": 31,
+        "n": 83,
+        "ci95": [
+          0.2772,
+          0.481
+        ]
+      }
+    }
+  },
+  "training": {
+    "version": "1.0.0",
+    "model_name": "bert-base-uncased",
+    "semantic_model": "sentence-transformers/all-MiniLM-L6-v2",
+    "dataset": "goendalf666/sales-conversations",
+    "n_pairs": 500,
+    "split_pairs": {
+      "train": 343,
+      "val": 74,
+      "test": 83
+    },
+    "responses_in_bank": 496,
+    "classes_seen_in_training": 342,
+    "epochs_requested": 6,
+    "batch_size": 8,
+    "learning_rate": 5e-05,
+    "max_length": 64,
+    "seed": 42,
+    "history": [
+      {
+        "epoch": 1,
+        "train_loss": 6.255,
+        "train": {
+          "rows": 343,
+          "loss": 6.2728,
+          "top1": 0.0,
+          "top5": 0.0087
+        },
+        "val_seen_replies": {
+          "rows": 1,
+          "loss": 5.7905,
+          "top1": 0.0,
+          "top5": 0.0
+        },
+        "minutes": 1.4
+      },
+      {
+        "epoch": 2,
+        "train_loss": 6.2001,
+        "train": {
+          "rows": 343,
+          "loss": 6.0622,
+          "top1": 0.0029,
+          "top5": 0.0262
+        },
+        "val_seen_replies": {
+          "rows": 1,
+          "loss": 5.8271,
+          "top1": 0.0,
+          "top5": 0.0
+        },
+        "minutes": 2.5
+      },
+      {
+        "epoch": 3,
+        "train_loss": 6.0525,
+        "train": {
+          "rows": 343,
+          "loss": 5.8592,
+          "top1": 0.0029,
+          "top5": 0.0321
+        },
+        "val_seen_replies": {
+          "rows": 1,
+          "loss": 5.423,
+          "top1": 0.0,
+          "top5": 0.0
+        },
+        "minutes": 3.64
+      },
+      {
+        "epoch": 4,
+        "train_loss": 5.8779,
+        "train": {
+          "rows": 343,
+          "loss": 5.7008,
+          "top1": 0.0175,
+          "top5": 0.0787
+        },
+        "val_seen_replies": {
+          "rows": 1,
+          "loss": 5.2108,
+          "top1": 0.0,
+          "top5": 0.0
+        },
+        "minutes": 5.24
+      },
+      {
+        "epoch": 5,
+        "train_loss": 5.7162,
+        "train": {
+          "rows": 343,
+          "loss": 5.5634,
+          "top1": 0.0525,
+          "top5": 0.1603
+        },
+        "val_seen_replies": {
+          "rows": 1,
+          "loss": 4.9274,
+          "top1": 0.0,
+          "top5": 1.0
+        },
+        "minutes": 7.09
+      },
+      {
+        "epoch": 6,
+        "train_loss": 5.6224,
+        "train": {
+          "rows": 343,
+          "loss": 5.5107,
+          "top1": 0.0612,
+          "top5": 0.1924
+        },
+        "val_seen_replies": {
+          "rows": 1,
+          "loss": 4.8366,
+          "top1": 0.0,
+          "top5": 1.0
+        },
+        "minutes": 9.64
+      }
+    ],
+    "epochs_run": 6,
+    "minutes": 9.81
+  }
+}

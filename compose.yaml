@@ -1,0 +1,24 @@
+x-bot: &bot
+  build: .
+  image: sales-chatbot
+  volumes:
+    - artifacts:/app/artifacts
+
+services:
+  app:
+    <<: *bot
+    ports:
+      - "8000:8000"
+  train:
+    <<: *bot
+    profiles: [tools]
+    environment:
+      HF_HUB_OFFLINE: "0"
+    command: python scripts/train.py --model-name distilbert-base-uncased --epochs 3 --max-minutes 30
+  evaluate:
+    <<: *bot
+    profiles: [tools]
+    command: python scripts/evaluate.py
+
+volumes:
+  artifacts:
