@@ -29,7 +29,6 @@ def wilson_interval(hits: int, n: int, z: float = 1.96) -> tuple[float, float]:
 
 
 def rate(hits: int, n: int) -> dict:
-    """A proportion with its count and 95% interval, rounded for the metrics file."""
     lo, hi = wilson_interval(hits, n)
     return {
         "rate": round(hits / n, 4) if n else 0.0,
@@ -40,12 +39,10 @@ def rate(hits: int, n: int) -> dict:
 
 
 def topk_hits(rankings: Sequence[Sequence[int]], gold: Sequence[int], k: int) -> int:
-    """How many true reply IDs appear in the first k entries of their ranking."""
     return sum(1 for ranking, g in zip(rankings, gold) if g in list(ranking)[:k])
 
 
 def token_f1(predicted: str, reference: str) -> float:
-    """Word-overlap F1 between two replies, after the same cleaning the models use."""
     pred = TextPreprocessor.clean_text(predicted).split()
     ref = TextPreprocessor.clean_text(reference).split()
     if not pred or not ref:
@@ -72,7 +69,6 @@ def ranking_metrics(rankings: Sequence[Sequence[int]], gold: Sequence[int], resp
 
 
 def _tfidf_similarities(documents: Sequence[str], queries: Sequence[str]) -> np.ndarray:
-    """Cosine similarity of every query to every document, with TF-IDF over word 1-2 grams fitted on the documents."""
     vectorizer = TfidfVectorizer(ngram_range=(1, 2), sublinear_tf=True)
     document_vectors = vectorizer.fit_transform([TextPreprocessor.prepare_query(d) for d in documents])
     query_vectors = vectorizer.transform([TextPreprocessor.prepare_query(q) for q in queries])
@@ -81,7 +77,6 @@ def _tfidf_similarities(documents: Sequence[str], queries: Sequence[str]) -> np.
 
 
 def tfidf_response_rankings(queries: Sequence[str], responses: Sequence[str], k: int) -> list[list[int]]:
-    """Baseline 1: rank bank replies by TF-IDF cosine similarity to the customer message."""
     scores = _tfidf_similarities(responses, queries)
     return [list(np.argsort(-row, kind="stable")[:k]) for row in scores]
 
@@ -89,7 +84,6 @@ def tfidf_response_rankings(queries: Sequence[str], responses: Sequence[str], k:
 def tfidf_question_rankings(
     train_questions: Sequence[str], train_answer_ids: Sequence[int], queries: Sequence[str], k: int
 ) -> list[list[int]]:
-    """Baseline 2: the replies of the nearest training questions, without duplicates."""
     scores = _tfidf_similarities(train_questions, queries)
     return [_answers_of_nearest(row, train_answer_ids, k) for row in scores]
 
@@ -101,7 +95,6 @@ def semantic_question_rankings(
     queries: Sequence[str],
     k: int,
 ) -> list[list[int]]:
-    """Experiment: the replies of the training questions closest in meaning (sentence embeddings)."""
     query_embeddings = np.asarray(encode(queries))
     question_embeddings = np.asarray(encode(train_questions))
     scores = query_embeddings @ question_embeddings.T
@@ -109,7 +102,6 @@ def semantic_question_rankings(
 
 
 def _answers_of_nearest(scores: np.ndarray, answer_ids: Sequence[int], k: int) -> list[int]:
-    """Walk the training questions from most to least similar and collect the first k distinct replies."""
     ranking: list[int] = []
     for idx in np.argsort(-scores, kind="stable"):
         if int(answer_ids[idx]) not in ranking:
@@ -120,7 +112,6 @@ def _answers_of_nearest(scores: np.ndarray, answer_ids: Sequence[int], k: int) -
 
 
 def _semantic_ids(prediction, k: int) -> list[int]:
-    """Reply IDs of the first k semantic matches."""
     return [idx for idx, _ in prediction.semantic_top[:k]]
 
 
@@ -134,7 +125,6 @@ def served_picks(predictions: Sequence, k: int) -> list[tuple[int, str]]:
 
 
 def _count_correct(chosen_ids: Sequence[int], gold: Sequence[int]) -> int:
-    """How many chosen reply IDs equal the true ones."""
     return sum(1 for chosen, true_id in zip(chosen_ids, gold) if chosen == true_id)
 
 
@@ -148,7 +138,6 @@ def agreement_sweep(predictions: Sequence, gold: Sequence[int], ks: Sequence[int
 
 
 def rate_by_group(hits: Sequence[bool], groups: Sequence[str]) -> dict:
-    """Hit rate within each group, e.g. test replies seen or unseen in training."""
     rates = {}
     for group in sorted(set(groups)):
         group_hits = sum(hit for hit, hit_group in zip(hits, groups) if hit_group == group)

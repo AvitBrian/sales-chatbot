@@ -42,7 +42,6 @@ logger = logging.getLogger("evaluate")
 
 
 def _positive_int(value: str) -> int:
-    """argparse type for options that must be at least 1."""
     number = int(value)
     if number < 1:
         raise argparse.ArgumentTypeError("must be at least 1")
@@ -58,7 +57,6 @@ def parse_args(argv=None) -> argparse.Namespace:
 
 
 def _ids(ranked: list[tuple[int, float]]) -> list[int]:
-    """Reply IDs of a ranked (ID, score) list."""
     return [idx for idx, _ in ranked]
 
 
@@ -134,7 +132,6 @@ def evaluate(predictor: ResponsePredictor, train_df: pd.DataFrame, test_df: pd.D
 
 
 def write_charts(figures: Path, metrics: dict) -> None:
-    """Save the three SVG charts shown on the Performance page and in docs/figures."""
     figures.mkdir(parents=True, exist_ok=True)
     (figures / "hit_rate.svg").write_text(hit_rate_chart(metrics), encoding="utf-8")
     (figures / "token_f1.svg").write_text(token_f1_chart(metrics), encoding="utf-8")
@@ -142,7 +139,6 @@ def write_charts(figures: Path, metrics: dict) -> None:
 
 
 def log_summary(metrics: dict, k: int) -> None:
-    """One line per method, then the agreement rule split by seen/unseen reply and its best k."""
     logger.info("Test messages: %d", metrics["test_messages"])
     ranked_methods = [
         ("classifier", metrics["classifier"]),

@@ -42,35 +42,26 @@ from salesbot.preprocessing import TextPreprocessor  # noqa: E402
 logger = logging.getLogger("train")
 
 
-def _positive_int(value: str) -> int:
-    """argparse type for options that must be at least 1."""
-    number = int(value)
-    if number < 1:
-        raise argparse.ArgumentTypeError("must be at least 1")
-    return number
+def _at_least(minimum, cast=int):
+    def parse(text: str):
+        try:
+            number = cast(text)
+        except ValueError:
+            raise argparse.ArgumentTypeError(f"{text!r} is not a number") from None
+        if number < minimum:
+            raise argparse.ArgumentTypeError(f"must be at least {minimum}")
+        return number
+
+    return parse
 
 
-def _non_negative_int(value: str) -> int:
-    """argparse type for options where 0 has a meaning (all, default) and negatives do not."""
-    number = int(value)
-    if number < 0:
-        raise argparse.ArgumentTypeError("must be 0 or more")
-    return number
-
-
-def _positive_float(value: str) -> float:
-    """argparse type for options that must be above 0."""
-    number = float(value)
+def _above_zero(text: str) -> float:
+    try:
+        number = float(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"{text!r} is not a number") from None
     if number <= 0:
         raise argparse.ArgumentTypeError("must be greater than 0")
-    return number
-
-
-def _non_negative_float(value: str) -> float:
-    """argparse type for options where 0 means "no limit" and negatives have no meaning."""
-    number = float(value)
-    if number < 0:
-        raise argparse.ArgumentTypeError("must be 0 or more")
     return number
 
 
@@ -79,31 +70,30 @@ def parse_args(argv=None) -> argparse.Namespace:
     parser.add_argument("--model-name", default="bert-base-uncased", help="Hugging Face model or local folder")
     parser.add_argument("--semantic-model", default="sentence-transformers/all-MiniLM-L6-v2")
     parser.add_argument("--data-file", help="local CSV/JSON Lines copy of the dataset (columns '0'..'19')")
-    parser.add_argument("--n-pairs", type=_non_negative_int, default=500, help="use the first N pairs; 0 = all")
-    parser.add_argument("--epochs", type=_positive_int, default=6, help="fixed number of epochs; the last one is kept")
-    parser.add_argument("--batch-size", type=_positive_int, default=8)
-    parser.add_argument("--learning-rate", type=_positive_float, default=5e-5)
-    parser.add_argument("--max-length", type=_positive_int, default=ModelConfig().max_length)
+    parser.add_argument("--n-pairs", type=_at_least(0), default=500, help="use the first N pairs; 0 = all")
+    parser.add_argument("--epochs", type=_at_least(1), default=6, help="fixed number of epochs; the last one is kept")
+    parser.add_argument("--batch-size", type=_at_least(1), default=8)
+    parser.add_argument("--learning-rate", type=_above_zero, default=5e-5)
+    parser.add_argument("--max-length", type=_at_least(1), default=ModelConfig().max_length)
     parser.add_argument(
         "--max-minutes",
-        type=_non_negative_float,
+        type=_at_least(0, float),
         default=0,
         help="stop fine-tuning after the epoch that passes this many minutes (0 = no limit)",
     )
     parser.add_argument(
         "--threads",
-        type=_non_negative_int,
+        type=_at_least(0),
         default=0,
         help="CPU threads for torch (fine-tuning and sentence embeddings); NumPy and scikit-learn keep their "
         "own defaults (0 = torch default)",
     )
-    parser.add_argument("--seed", type=_non_negative_int, default=42)
+    parser.add_argument("--seed", type=_at_least(0), default=42)
     parser.add_argument("--artifacts-dir", default="artifacts")
     return parser.parse_args(argv)
 
 
 def set_seed(seed: int) -> None:
-    """Seed Python, NumPy and torch so a run can be repeated."""
     import torch
 
     random.seed(seed)
@@ -112,7 +102,6 @@ def set_seed(seed: int) -> None:
 
 
 def build_semantic_index(responses, model_name: str, config: ModelConfig) -> None:
-    """Embed every reply with the sentence model and save both the embeddings and the model."""
     from sentence_transformers import SentenceTransformer
 
     model = SentenceTransformer(model_name, device="cpu")
@@ -123,9 +112,7 @@ def build_semantic_index(responses, model_name: str, config: ModelConfig) -> Non
 
 
 def _batches(encodings, labels, batch_size: int, shuffle: bool, generator):
-    """Yield (inputs, labels) batches; with shuffle, a new order from `generator` every call.
-
-    Kept by hand rather than torch's DataLoader: DataLoader draws extra numbers from the generator,
+    """Kept by hand rather than torch's DataLoader: DataLoader draws extra numbers from the generator,
     which would change the shuffle order and so the trained model.
     """
     import torch
@@ -137,7 +124,6 @@ def _batches(encodings, labels, batch_size: int, shuffle: bool, generator):
 
 
 def evaluate_split(model, encodings, labels, batch_size: int, k: int = 5) -> dict:
-    """Cross-entropy, top-1 and top-k accuracy on one split (empty split -> None values)."""
     import torch
 
     if len(labels) == 0:
@@ -156,7 +142,6 @@ def evaluate_split(model, encodings, labels, batch_size: int, k: int = 5) -> dic
 
 
 def encode_pairs(tokenizer, frame, mapping, max_length: int):
-    """Tokenise the cleaned customer messages and look up the class ID of each reply."""
     import torch
 
     texts = [TextPreprocessor.prepare_query(q) for q in frame["question"]]
@@ -167,7 +152,6 @@ def encode_pairs(tokenizer, frame, mapping, max_length: int):
 
 
 def rows_with_training_labels(encodings, labels, train_labels):
-    """Keep only the rows whose reply also occurs in the training split."""
     import torch
 
     known = set(train_labels.tolist())
@@ -176,7 +160,6 @@ def rows_with_training_labels(encodings, labels, train_labels):
 
 
 def train_one_epoch(model, batches, optimizer, scheduler) -> float:
-    """One pass over the training batches; returns the loss summed over all examples."""
     import torch
 
     model.train()
@@ -193,7 +176,6 @@ def train_one_epoch(model, batches, optimizer, scheduler) -> float:
 
 
 def fine_tune(train_df, val_df, mapping, args, config: ModelConfig) -> dict:
-    """Fine-tune the classifier: every reply in the bank is one class."""
     import torch
     from transformers import AutoModelForSequenceClassification, AutoTokenizer, get_linear_schedule_with_warmup
 
@@ -242,7 +224,6 @@ def fine_tune(train_df, val_df, mapping, args, config: ModelConfig) -> dict:
             minutes,
         )
         if args.max_minutes and minutes >= args.max_minutes and epoch < args.epochs:
-            # The learning-rate schedule was planned for all requested epochs, so it has not decayed to zero yet
             stopped_by_time_limit = True
             logger.warning(
                 "Stopped after %d of %d epochs: --max-minutes %g reached after %.1f minutes. The learning-rate "
@@ -273,7 +254,6 @@ def save_splits(splits_dir: Path, splits: dict) -> None:
 
 
 def training_summary(args, pairs, splits: dict, mapping: dict, result: dict) -> dict:
-    """Settings and results of the run, saved as classifier/training_config.json."""
     return {
         "version": __version__,
         "model_name": args.model_name,
@@ -305,14 +285,12 @@ def main(argv=None) -> None:
 
     config = ModelConfig(artifacts_dir=args.artifacts_dir, max_length=args.max_length)
 
-    # No conversation is shared between splits
     pairs = load_pairs(args.data_file, args.n_pairs or None)
     train_df, val_df, test_df = split_by_conversation(pairs, seed=args.seed)
     splits = {"train": train_df, "val": val_df, "test": test_df}
     save_splits(Path(args.artifacts_dir) / "splits", splits)
     logger.info("Pairs: %d train, %d val, %d test", len(train_df), len(val_df), len(test_df))
 
-    # The reply bank: every distinct reply in all splits
     mapping = build_label_mapping(list(train_df["answer"]) + list(val_df["answer"]) + list(test_df["answer"]))
     save_label_mapping(mapping, config.label_mapping_path)
     responses = responses_from_mapping(mapping)

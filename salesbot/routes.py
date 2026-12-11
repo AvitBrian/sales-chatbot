@@ -1,5 +1,3 @@
-"""Chat, performance and about pages, JSON API and health check."""
-
 from __future__ import annotations
 
 import json
@@ -17,7 +15,7 @@ logger = logging.getLogger(__name__)
 
 bp = Blueprint("main", __name__)
 
-ALTERNATIVES_SHOWN = 3  # candidates per method in the API response and the chat's "Why this reply"
+ALTERNATIVES_SHOWN = 3
 
 
 def _predictor():
@@ -34,7 +32,6 @@ def _capitalize_first(text: str) -> str:
 
 
 def _read_message(field: str):
-    """Validate the JSON body; returns (message, None) or (None, error response)."""
     if not request.is_json:
         return None, (jsonify({"error": "Send the message as JSON with Content-Type: application/json."}), 415)
     message, error = validate_message(request.get_json(silent=True), field, _max_chars())
@@ -44,7 +41,6 @@ def _read_message(field: str):
 
 
 def _answer(message: str):
-    """Run the predictor and turn failures into JSON errors (never a stack trace)."""
     try:
         return _predictor().predict(message), None
     except ModelNotReady as exc:
@@ -55,7 +51,6 @@ def _answer(message: str):
 
 
 def _ranked(top: list[tuple[int, float]]) -> list[dict]:
-    """The first candidates of one method as reply text and rounded score."""
     responses = _predictor().model_manager.responses
     return [{"response": responses[i], "score": round(score, 4)} for i, score in top[:ALTERNATIVES_SHOWN]]
 
@@ -133,7 +128,6 @@ def predict():
 
 @bp.get("/healthz")
 def healthz():
-    """200 when the models are loaded (loading them on first call), 503 otherwise."""
     manager = _predictor().model_manager
     try:
         manager.load()

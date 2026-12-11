@@ -1,5 +1,3 @@
-"""Command-line checks of scripts/train.py and scripts/evaluate.py; no model is loaded."""
-
 from __future__ import annotations
 
 import importlib.util
@@ -23,10 +21,10 @@ def _load_script(name: str):
         ("--batch-size", "0", "must be at least 1"),
         ("--epochs", "0", "must be at least 1"),
         ("--max-length", "-5", "must be at least 1"),
-        ("--n-pairs", "-1", "must be 0 or more"),
-        ("--threads", "-2", "must be 0 or more"),
-        ("--seed", "-1", "must be 0 or more"),
-        ("--max-minutes", "-0.5", "must be 0 or more"),
+        ("--n-pairs", "-1", "must be at least 0"),
+        ("--threads", "-2", "must be at least 0"),
+        ("--seed", "-1", "must be at least 0"),
+        ("--max-minutes", "-0.5", "must be at least 0"),
         ("--learning-rate", "0", "must be greater than 0"),
     ],
 )
@@ -45,6 +43,12 @@ def test_train_defaults_are_unchanged():
     args = _load_script("train").parse_args([])
     assert (args.n_pairs, args.epochs, args.batch_size, args.learning_rate) == (500, 6, 8, 5e-5)
     assert (args.max_length, args.max_minutes, args.threads, args.seed) == (64, 0, 0, 42)
+
+
+def test_train_rejects_text_where_a_number_is_needed(capsys):
+    with pytest.raises(SystemExit):
+        _load_script("train").parse_args(["--epochs", "six"])
+    assert "argument --epochs: 'six' is not a number" in capsys.readouterr().err
 
 
 def test_evaluate_rejects_top_k_of_zero(capsys):

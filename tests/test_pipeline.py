@@ -52,7 +52,6 @@ def _tiny_models(folder: Path, words: set) -> tuple:
 
 
 def _data_and_models(tmp_path: Path) -> tuple:
-    """A small conversations file and tiny models that know all of its words."""
     rows = []
     for c in range(24):
         row = {}
