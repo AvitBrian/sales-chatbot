@@ -29,4 +29,5 @@ def create_app(config=None, predictor=None) -> Flask:
 
 
 def configure_logging(level: str | None = None) -> None:
+    """Log to stderr with timestamps; called by the entry points, never at import."""
     logging.basicConfig(level=level or "INFO", format="%(asctime)s %(levelname)s %(name)s: %(message)s")

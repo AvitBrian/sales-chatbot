@@ -69,29 +69,38 @@ document.addEventListener('DOMContentLoaded', () => {
         return box;
     };
 
+    // A bar for the similarity of the returned reply, clamped to 0..1, with the value next to it
+    const similarityMeter = (similarity) => {
+        const meter = el('span', 'meter', 'match');
+        const bar = el('span', 'meter__bar');
+        const fill = el('span');
+        const share = Math.max(0, Math.min(1, similarity));
+        fill.style.width = `${share * 100}%`;
+        bar.appendChild(fill);
+        meter.append(bar, similarity.toFixed(2));
+        return meter;
+    };
+
+    // The collapsible "Why this reply" box with both methods' top candidates
+    const whyThisReply = (data) => {
+        const why = el('details', 'why');
+        why.append(el('summary', '', 'Why this reply'));
+        const grid = el('div', 'why__grid');
+        grid.append(
+            candidates('Classifier (confidence)', data.alternatives.classifier, data.response, true),
+            candidates('Semantic search (similarity)', data.alternatives.semantic, data.response, false),
+        );
+        why.appendChild(grid);
+        return why;
+    };
+
     const showReply = (body, data) => {
         body.append(el('p', 'msg__text', data.response));
         const meta = el('div', 'meta');
         meta.append(el('span', `method method--${data.method}`, METHODS[data.method] || data.method));
-        const meter = el('span', 'meter', 'match');
-        const bar = el('span', 'meter__bar');
-        const fill = el('span');
-        fill.style.width = `${Math.max(0, Math.min(1, data.similarity)) * 100}%`;
-        bar.appendChild(fill);
-        meter.append(bar, data.similarity.toFixed(2));
-        meta.appendChild(meter);
+        meta.appendChild(similarityMeter(data.similarity));
         body.appendChild(meta);
-        if (data.alternatives) {
-            const why = el('details', 'why');
-            why.append(el('summary', '', 'Why this reply'));
-            const grid = el('div', 'why__grid');
-            grid.append(
-                candidates('Classifier (confidence)', data.alternatives.classifier, data.response, true),
-                candidates('Semantic search (similarity)', data.alternatives.semantic, data.response, false),
-            );
-            why.appendChild(grid);
-            body.appendChild(why);
-        }
+        if (data.alternatives) body.appendChild(whyThisReply(data));
     };
 
     const sendMessage = async (message) => {

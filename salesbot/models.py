@@ -32,6 +32,8 @@ class ModelNotReady(RuntimeError):
 
 @dataclass
 class Prediction:
+    """The reply returned for one message, how it was chosen, and both methods' ranked candidates (ID, score)."""
+
     response: str
     method: str
     similarity: float  # cosine similarity between the message and the returned response
@@ -41,6 +43,7 @@ class Prediction:
 
     @property
     def response_id(self) -> int:
+        """Class ID of the returned reply."""
         if self.method == METHOD_SEMANTIC:
             return self.semantic_top[0][0]
         return self.classifier_top[0][0]
@@ -67,6 +70,8 @@ def responses_from_mapping(label_mapping: dict[str, int]) -> list[str]:
 
 
 class ModelManager:
+    """Loads the trained artifacts once, on first use, and holds them for the predictor."""
+
     def __init__(self, config: ModelConfig):
         self.config = config
         self._lock = threading.Lock()
@@ -175,6 +180,8 @@ class ModelManager:
 
 
 class ResponsePredictor:
+    """Answers a customer message with the agreement rule."""
+
     def __init__(self, model_manager: ModelManager):
         self.model_manager = model_manager
         self.preprocessor = TextPreprocessor()
@@ -184,10 +191,14 @@ class ResponsePredictor:
         return self.model_manager.config.top_k
 
     def _semantic_scores(self, query: str) -> np.ndarray:
+        """Cosine similarity between the query and every reply (both sides are unit vectors)."""
         query_embedding = self.model_manager.semantic_model.encode([query], normalize_embeddings=True)
-        return (np.asarray(query_embedding, dtype=np.float32) @ self.model_manager.response_embeddings.T)[0]
+        query_embedding = np.asarray(query_embedding, dtype=np.float32)
+        scores = query_embedding @ self.model_manager.response_embeddings.T
+        return scores[0]
 
     def _classifier_probs(self, text: str) -> np.ndarray:
+        """Softmax over all replies from the fine-tuned classifier."""
         import torch
 
         inputs = self.model_manager.tokenizer(
@@ -202,6 +213,7 @@ class ResponsePredictor:
 
     @staticmethod
     def _top(scores: np.ndarray, k: int) -> list[tuple[int, float]]:
+        """The k highest scores as (reply ID, score); ties keep the lower ID first."""
         k = min(k, len(scores))
         indices = np.argsort(-scores, kind="stable")[:k]
         return [(int(i), float(scores[i])) for i in indices]

@@ -31,17 +31,20 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from salesbot import __version__, configure_logging  # noqa: E402
 from salesbot.config import ModelConfig  # noqa: E402
 from salesbot.data import (  # noqa: E402
+    DATASET_NAME,
     build_label_mapping,
     load_pairs,
     save_label_mapping,
     split_by_conversation,
 )
+from salesbot.models import responses_from_mapping  # noqa: E402
 from salesbot.preprocessing import TextPreprocessor  # noqa: E402
 
 logger = logging.getLogger("train")
 
 
 def _positive_int(value: str) -> int:
+    """argparse type for options that must be at least 1."""
     number = int(value)
     if number < 1:
         raise argparse.ArgumentTypeError("must be at least 1")
@@ -68,6 +71,7 @@ def parse_args(argv=None) -> argparse.Namespace:
 
 
 def set_seed(seed: int) -> None:
+    """Seed Python, NumPy and torch so a run can be repeated."""
     import torch
 
     random.seed(seed)
@@ -76,6 +80,7 @@ def set_seed(seed: int) -> None:
 
 
 def build_semantic_index(responses, model_name: str, config: ModelConfig) -> None:
+    """Embed every reply with the sentence model and save both the embeddings and the model."""
     from sentence_transformers import SentenceTransformer
 
     model = SentenceTransformer(model_name, device="cpu")
@@ -86,6 +91,11 @@ def build_semantic_index(responses, model_name: str, config: ModelConfig) -> Non
 
 
 def _batches(encodings, labels, batch_size: int, shuffle: bool, generator):
+    """Yield (inputs, labels) batches; with shuffle, a new order from `generator` every call.
+
+    Kept by hand rather than torch's DataLoader: DataLoader draws extra numbers from the generator,
+    which would change the shuffle order and so the trained model.
+    """
     import torch
 
     order = torch.randperm(len(labels), generator=generator) if shuffle else torch.arange(len(labels))
@@ -103,7 +113,7 @@ def evaluate_split(model, encodings, labels, batch_size: int, k: int = 5) -> dic
     model.eval()
     total, top1, topk = 0.0, 0, 0
     with torch.no_grad():
-        for batch, y in _batches(encodings, labels, batch_size, False, None):
+        for batch, y in _batches(encodings, labels, batch_size, shuffle=False, generator=None):
             logits = model(**batch).logits
             total += torch.nn.functional.cross_entropy(logits, y, reduction="sum").item()
             ranked = logits.topk(min(k, logits.shape[-1]), dim=-1).indices
@@ -111,6 +121,43 @@ def evaluate_split(model, encodings, labels, batch_size: int, k: int = 5) -> dic
             topk += (ranked == y.unsqueeze(-1)).any(-1).sum().item()
     n = len(labels)
     return {"rows": n, "loss": round(total / n, 4), "top1": round(top1 / n, 4), f"top{k}": round(topk / n, 4)}
+
+
+def encode_pairs(tokenizer, frame, mapping, max_length: int):
+    """Tokenise the cleaned customer messages and look up the class ID of each reply."""
+    import torch
+
+    texts = [TextPreprocessor.prepare_query(q) for q in frame["question"]]
+    encodings = tokenizer(texts, truncation=True, padding=True, max_length=max_length, return_tensors="pt")
+    encodings = {k: v for k, v in encodings.items() if k in ("input_ids", "attention_mask", "token_type_ids")}
+    labels = torch.tensor([mapping[a] for a in frame["answer"]], dtype=torch.long)
+    return encodings, labels
+
+
+def rows_with_training_labels(encodings, labels, train_labels):
+    """Keep only the rows whose reply also occurs in the training split."""
+    import torch
+
+    known = set(train_labels.tolist())
+    seen = torch.tensor([label in known for label in labels.tolist()], dtype=torch.bool)
+    return {k: v[seen] for k, v in encodings.items()}, labels[seen]
+
+
+def train_one_epoch(model, batches, optimizer, scheduler) -> float:
+    """One pass over the training batches; returns the loss summed over all examples."""
+    import torch
+
+    model.train()
+    running = 0.0
+    for batch, y in batches:
+        loss = torch.nn.functional.cross_entropy(model(**batch).logits, y)
+        loss.backward()
+        torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+        optimizer.step()
+        scheduler.step()
+        optimizer.zero_grad()
+        running += loss.item() * len(y)
+    return running
 
 
 def fine_tune(train_df, val_df, mapping, args, config: ModelConfig) -> dict:
@@ -124,14 +171,8 @@ def fine_tune(train_df, val_df, mapping, args, config: ModelConfig) -> dict:
         args.model_name, num_labels=len(mapping), ignore_mismatched_sizes=True
     )
 
-    def encode(frame):
-        texts = [TextPreprocessor.prepare_query(q) for q in frame["question"]]
-        enc = tokenizer(texts, truncation=True, padding=True, max_length=args.max_length, return_tensors="pt")
-        enc = {k: v for k, v in enc.items() if k in ("input_ids", "attention_mask", "token_type_ids")}
-        return enc, torch.tensor([mapping[a] for a in frame["answer"]], dtype=torch.long)
-
-    train_enc, train_y = encode(train_df)
-    val_enc, val_y = encode(val_df)
+    train_enc, train_y = encode_pairs(tokenizer, train_df, mapping, args.max_length)
+    val_enc, val_y = encode_pairs(tokenizer, val_df, mapping, args.max_length)
 
     steps_per_epoch = math.ceil(len(train_y) / args.batch_size)
     total_steps = steps_per_epoch * args.epochs
@@ -142,24 +183,14 @@ def fine_tune(train_df, val_df, mapping, args, config: ModelConfig) -> dict:
 
     # Almost every validation reply is missing from the training split, so validation loss
     # cannot choose an epoch: train for a fixed number of epochs and keep the last one.
-    seen = torch.tensor([label in set(train_y.tolist()) for label in val_y.tolist()], dtype=torch.bool)
-    val_seen_enc = {k: v[seen] for k, v in val_enc.items()}
-    val_seen_y = val_y[seen]
-    logger.info("%d of %d validation replies also occur in training", int(seen.sum()), len(val_y))
+    val_seen_enc, val_seen_y = rows_with_training_labels(val_enc, val_y, train_y)
+    logger.info("%d of %d validation replies also occur in training", len(val_seen_y), len(val_y))
 
     history = []
     started = time.time()
     for epoch in range(1, args.epochs + 1):
-        model.train()
-        running = 0.0
-        for batch, y in _batches(train_enc, train_y, args.batch_size, True, generator):
-            loss = torch.nn.functional.cross_entropy(model(**batch).logits, y)
-            loss.backward()
-            torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
-            optimizer.step()
-            scheduler.step()
-            optimizer.zero_grad()
-            running += loss.item() * len(y)
+        batches = _batches(train_enc, train_y, args.batch_size, shuffle=True, generator=generator)
+        running = train_one_epoch(model, batches, optimizer, scheduler)
         minutes = (time.time() - started) / 60
         record = {
             "epoch": epoch,
@@ -187,6 +218,33 @@ def fine_tune(train_df, val_df, mapping, args, config: ModelConfig) -> dict:
     return {"history": history, "epochs_run": len(history), "minutes": round((time.time() - started) / 60, 2)}
 
 
+def save_splits(splits_dir: Path, splits: dict) -> None:
+    """Write each split's pairs to <name>.csv, so evaluate.py scores exactly the held-out messages."""
+    splits_dir.mkdir(parents=True, exist_ok=True)
+    for name, frame in splits.items():
+        frame.to_csv(splits_dir / f"{name}.csv", index=False)
+
+
+def training_summary(args, pairs, splits: dict, mapping: dict, result: dict) -> dict:
+    """Settings and results of the run, saved as classifier/training_config.json."""
+    return {
+        "version": __version__,
+        "model_name": args.model_name,
+        "semantic_model": args.semantic_model,
+        "dataset": args.data_file or DATASET_NAME,
+        "n_pairs": len(pairs),
+        "split_pairs": {name: len(frame) for name, frame in splits.items()},
+        "responses_in_bank": len(mapping),
+        "classes_seen_in_training": int(splits["train"]["answer"].nunique()),
+        "epochs_requested": args.epochs,
+        "batch_size": args.batch_size,
+        "learning_rate": args.learning_rate,
+        "max_length": args.max_length,
+        "seed": args.seed,
+        **result,
+    }
+
+
 def main(argv=None) -> None:
     args = parse_args(argv)
     configure_logging()
@@ -198,41 +256,24 @@ def main(argv=None) -> None:
     set_seed(args.seed)
 
     config = ModelConfig(artifacts_dir=args.artifacts_dir, max_length=args.max_length)
-    root = Path(args.artifacts_dir)
-    (root / "splits").mkdir(parents=True, exist_ok=True)
 
     # No conversation is shared between splits
     pairs = load_pairs(args.data_file, args.n_pairs or None)
     train_df, val_df, test_df = split_by_conversation(pairs, seed=args.seed)
-    for name, frame in (("train", train_df), ("val", val_df), ("test", test_df)):
-        frame.to_csv(root / "splits" / f"{name}.csv", index=False)
+    splits = {"train": train_df, "val": val_df, "test": test_df}
+    save_splits(Path(args.artifacts_dir) / "splits", splits)
     logger.info("Pairs: %d train, %d val, %d test", len(train_df), len(val_df), len(test_df))
 
     # The reply bank: every distinct reply in all splits
     mapping = build_label_mapping(list(train_df["answer"]) + list(val_df["answer"]) + list(test_df["answer"]))
     save_label_mapping(mapping, config.label_mapping_path)
-    responses = sorted(mapping, key=mapping.get)
+    responses = responses_from_mapping(mapping)
 
     build_semantic_index(responses, args.semantic_model, config)
 
     result = fine_tune(train_df, val_df, mapping, args, config)
 
-    training_config = {
-        "version": __version__,
-        "model_name": args.model_name,
-        "semantic_model": args.semantic_model,
-        "dataset": args.data_file or "goendalf666/sales-conversations",
-        "n_pairs": len(pairs),
-        "split_pairs": {"train": len(train_df), "val": len(val_df), "test": len(test_df)},
-        "responses_in_bank": len(mapping),
-        "classes_seen_in_training": int(train_df["answer"].nunique()),
-        "epochs_requested": args.epochs,
-        "batch_size": args.batch_size,
-        "learning_rate": args.learning_rate,
-        "max_length": args.max_length,
-        "seed": args.seed,
-        **result,
-    }
+    training_config = training_summary(args, pairs, splits, mapping, result)
     with open(Path(config.model_path) / "training_config.json", "w", encoding="utf-8") as file:
         json.dump(training_config, file, indent=2)
     logger.info("Done after %d epochs. Next: python scripts/evaluate.py", result["epochs_run"])

@@ -17,6 +17,8 @@ logger = logging.getLogger(__name__)
 
 bp = Blueprint("main", __name__)
 
+ALTERNATIVES_SHOWN = 3  # candidates per method in the API response and the chat's "Why this reply"
+
 
 def _predictor():
     return current_app.extensions["salesbot.predictor"]
@@ -26,7 +28,8 @@ def _max_chars() -> int:
     return current_app.extensions["salesbot.config"].max_input_chars
 
 
-def _sentence(text: str) -> str:
+def _capitalize_first(text: str) -> str:
+    """Error messages start in lowercase; capitalise only the first letter (str.capitalize lowercases the rest)."""
     return text[:1].upper() + text[1:]
 
 
@@ -45,18 +48,20 @@ def _answer(message: str):
     try:
         return _predictor().predict(message), None
     except ModelNotReady as exc:
-        return None, (jsonify({"error": _sentence(str(exc))}), 503)
+        return None, (jsonify({"error": _capitalize_first(str(exc))}), 503)
     except Exception:
         logger.exception("Prediction failed")
         return None, (jsonify({"error": "Something went wrong while answering. Check the server log."}), 500)
 
 
 def _ranked(top: list[tuple[int, float]]) -> list[dict]:
+    """The first candidates of one method as reply text and rounded score."""
     responses = _predictor().model_manager.responses
-    return [{"response": responses[i], "score": round(score, 4)} for i, score in top[:3]]
+    return [{"response": responses[i], "score": round(score, 4)} for i, score in top[:ALTERNATIVES_SHOWN]]
 
 
 def _metrics() -> dict | None:
+    """The results written by scripts/evaluate.py, or None before the first evaluation."""
     path = Path(current_app.extensions["salesbot.config"].artifacts_dir) / "metrics.json"
     try:
         return json.loads(path.read_text(encoding="utf-8"))
@@ -133,5 +138,6 @@ def healthz():
     try:
         manager.load()
     except ModelNotReady as exc:
-        return jsonify({"status": "unavailable", "version": __version__, "error": _sentence(str(exc))}), 503
+        error = _capitalize_first(str(exc))
+        return jsonify({"status": "unavailable", "version": __version__, "error": error}), 503
     return jsonify({"status": "ok", "version": __version__, "responses": len(manager.responses)})
