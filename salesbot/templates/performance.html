@@ -1,0 +1,113 @@
+{% extends "base.html" %}
+{% block title %}Performance{% endblock %}
+{% macro pct(r) %}{{ '%.0f'|format(r.rate * 100) }}%{% endmacro %}
+{% macro ci(r) %}{{ '%.0f'|format(r.ci95[0] * 100) }}–{{ '%.0f'|format(r.ci95[1] * 100) }}%{% endmacro %}
+{% block content %}
+<div class="page page--wide">
+  <div class="page__head">
+    <h1>Performance</h1>
+    <p>How often each method returns the right reply for customer messages the models never saw in training.</p>
+  </div>
+
+  {% if not metrics %}
+  <div class="empty">
+    <h2>No results yet</h2>
+    <p>Train the models and score them on the held-out messages, then reload this page:</p>
+    <pre><code>python scripts/train.py
+python scripts/evaluate.py</code></pre>
+    <p class="muted">The scores are saved to <code>artifacts/metrics.json</code>.</p>
+  </div>
+  {% else %}
+  {% set k = metrics.top_k %}
+  {% set seen = metrics.test_replies_seen_in_training %}
+  {% set exp = metrics.get('experiments', {}) %}
+  <section class="report" aria-labelledby="results-title">
+    <header class="report__head">
+      <h2 id="results-title">Results on {{ metrics.test_messages }} held-out customer messages</h2>
+      <p class="muted small">{{ metrics.responses_in_bank }} replies in the bank{% if metrics.training %}, classifier {{ metrics.training.get('model_name', '') }} trained for {{ metrics.training.get('epochs', '?') }} epochs{% endif %}. Each rate has a 95% interval because the test set is small.</p>
+    </header>
+
+    <dl class="kpis">
+      <div><dt>Exact reply returned</dt><dd>{{ pct(metrics.combined.top1) }}</dd><span>{{ metrics.combined.top1.hits }} of {{ metrics.combined.top1.n }} messages, as the app answers</span></div>
+      <div><dt>Right reply in the top {{ k }}</dt><dd>{{ pct(metrics.semantic['top%d' % k]) }}</dd><span>semantic search's shortlist</span></div>
+      <div><dt>Word overlap</dt><dd>{{ '%.2f'|format(metrics.combined.token_f1) }}</dd><span>token F1 with the true reply, 0 to 1</span></div>
+      <div><dt>Test replies seen in training</dt><dd>{{ pct(seen) }}</dd><span>the most the classifier can ever get right</span></div>
+    </dl>
+
+    <div class="report__grid">
+      <figure class="panel panel--chart">
+        <h3>Exact reply found</h3>
+        {{ charts.hit_rate|safe }}
+        <figcaption>Top-1 is the first choice; top-{{ k }} counts the right reply anywhere in the shortlist.</figcaption>
+      </figure>
+      <figure class="panel panel--chart">
+        <h3>Word overlap with the true reply</h3>
+        {{ charts.token_f1|safe }}
+        <figcaption>Partial credit for near-identical replies, which exact matching misses.</figcaption>
+      </figure>
+    </div>
+
+    <div class="panel">
+      <h3>Every method</h3>
+      <table class="methods">
+        <thead><tr><th scope="col">Method</th><th scope="col" class="num">Top-1</th><th scope="col" class="num">95% interval</th><th scope="col" class="num">Top-{{ k }}</th><th scope="col" class="num">Token F1</th></tr></thead>
+        <tbody>
+          {% set rows = [
+            ('Agreement rule (what the app returns)', metrics.combined, 'app'),
+            ('Classifier (fine-tuned BERT)', metrics.classifier, ''),
+            ('Semantic search over replies', metrics.semantic, ''),
+            ('Nearest question by meaning (experiment)', exp.get('semantic_question'), 'exp'),
+            ('TF-IDF reply match (baseline)', metrics.baselines.tfidf_response, ''),
+            ('TF-IDF nearest question (baseline)', metrics.baselines.tfidf_question, ''),
+          ] %}
+          {% for label, block, kind in rows if block %}
+          <tr{% if kind == 'app' %} class="is-chosen"{% endif %}>
+            <th scope="row">{{ label }}{% if kind == 'exp' %} <span class="tag">new</span>{% endif %}</th>
+            <td class="num">{{ pct(block.top1) }}</td>
+            <td class="num muted">{{ ci(block.top1) }}</td>
+            <td class="num">{{ pct(block['top%d' % k]) if ('top%d' % k) in block else '—' }}</td>
+            <td class="num">{{ '%.2f'|format(block.token_f1) }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+
+    <div class="report__grid">
+      <div class="panel">
+        <h3>How the app chose its replies</h3>
+        {% set labels = {'agreement': 'Both methods agreed', 'classifier': 'Classifier, confirmed by search', 'semantic': 'Search overruled the classifier'} %}
+        <ul class="split">
+          {% for method, r in metrics.combined.answered_by.items() %}
+          <li><span class="split__label"><span class="method method--{{ method }}">{{ labels.get(method, method) }}</span></span><span class="split__bar"><span style="width: {{ '%.1f'|format(r.rate * 100) }}%"></span></span><span class="split__value">{{ pct(r) }}</span></li>
+          {% endfor %}
+        </ul>
+        <p class="hint">Search overrules the classifier when the classifier's pick is not among the {{ k }} closest replies by meaning.</p>
+      </div>
+      {% if exp.get('combined_by_reply_seen') %}
+      <div class="panel">
+        <h3>Seen and unseen replies</h3>
+        <table>
+          <thead><tr><th scope="col">True reply</th><th scope="col" class="num">Messages</th><th scope="col" class="num">Exact reply returned</th></tr></thead>
+          <tbody>
+            {% for group, r in exp.combined_by_reply_seen.items() %}
+            <tr><th scope="row">{{ 'In the training data' if group == 'seen' else 'Never seen in training' }}</th><td class="num">{{ r.n }}</td><td class="num">{{ pct(r) if r.n else '—' }}</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+        <p class="hint">Most replies are unique sentences, so many test replies never appear in training. The classifier can only predict replies it was trained on; semantic search can find any reply in the bank.</p>
+      </div>
+      {% endif %}
+    </div>
+
+    {% if charts.agreement_k %}
+    <figure class="panel panel--chart panel--narrow">
+      <h3>How many semantic matches the rule should check</h3>
+      {{ charts.agreement_k|safe }}
+      <figcaption>The rule trusts the classifier only when its pick is among this many closest replies. The app checks {{ k }}.</figcaption>
+    </figure>
+    {% endif %}
+  </section>
+  {% endif %}
+</div>
+{% endblock %}
