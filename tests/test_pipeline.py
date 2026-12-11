@@ -51,8 +51,8 @@ def _tiny_models(folder: Path, words: set) -> tuple:
     return folder / "bert", folder / "st"
 
 
-def test_train_evaluate_and_serve(tmp_path, monkeypatch):
-    monkeypatch.setenv("HF_HUB_OFFLINE", "1")
+def _data_and_models(tmp_path: Path) -> tuple:
+    """A small conversations file and tiny models that know all of its words."""
     rows = []
     for c in range(24):
         row = {}
@@ -65,6 +65,12 @@ def test_train_evaluate_and_serve(tmp_path, monkeypatch):
     data.write_text("\n".join(json.dumps(r) for r in rows))
     words = {w for r in rows for v in r.values() for w in v.lower().replace(":", " ").split()}
     bert, st = _tiny_models(tmp_path / "tiny", words)
+    return data, bert, st
+
+
+def test_train_evaluate_and_serve(tmp_path, monkeypatch):
+    monkeypatch.setenv("HF_HUB_OFFLINE", "1")
+    data, bert, st = _data_and_models(tmp_path)
 
     artifacts, figures = tmp_path / "artifacts", tmp_path / "figures"
     sys.path.insert(0, str(ROOT))
@@ -92,6 +98,8 @@ def test_train_evaluate_and_serve(tmp_path, monkeypatch):
     assert metrics["responses_in_bank"] == 72
     assert metrics["test_messages"] > 0
     assert (figures / "hit_rate.svg").exists() and (artifacts / "test_predictions.csv").exists()
+    assert metrics["training"]["epochs"] == 1
+    assert metrics["training"]["stopped_by_time_limit"] is False
 
     from salesbot.config import ModelConfig
     from salesbot.models import ModelManager, ResponsePredictor
@@ -101,3 +109,33 @@ def test_train_evaluate_and_serve(tmp_path, monkeypatch):
     assert prediction.method in {"agreement", "classifier", "semantic"}
     assert prediction.response in predictor.model_manager.responses
     assert -1.0 <= prediction.similarity <= 1.0
+
+
+def test_time_limit_is_recorded(tmp_path, monkeypatch):
+    monkeypatch.setenv("HF_HUB_OFFLINE", "1")
+    data, bert, st = _data_and_models(tmp_path)
+    artifacts = tmp_path / "artifacts"
+    sys.path.insert(0, str(ROOT))
+    # Any epoch takes longer than 0.000001 minutes, so training stops after the first of three
+    _load_script("train").main(
+        [
+            "--model-name",
+            str(bert),
+            "--semantic-model",
+            str(st),
+            "--data-file",
+            str(data),
+            "--n-pairs",
+            "0",
+            "--epochs",
+            "3",
+            "--max-minutes",
+            "0.000001",
+            "--artifacts-dir",
+            str(artifacts),
+        ]
+    )
+    training = json.loads((artifacts / "classifier" / "training_config.json").read_text())
+    assert training["stopped_by_time_limit"] is True
+    assert (training["epochs"], training["epochs_run"], training["epochs_requested"]) == (1, 1, 3)
+    assert training["max_minutes"] == 0.000001
