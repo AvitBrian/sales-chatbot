@@ -18,7 +18,6 @@ import argparse
 import json
 import logging
 import math
-import os
 import random
 import sys
 import time
@@ -51,21 +50,54 @@ def _positive_int(value: str) -> int:
     return number
 
 
+def _non_negative_int(value: str) -> int:
+    """argparse type for options where 0 has a meaning (all, default) and negatives do not."""
+    number = int(value)
+    if number < 0:
+        raise argparse.ArgumentTypeError("must be 0 or more")
+    return number
+
+
+def _positive_float(value: str) -> float:
+    """argparse type for options that must be above 0."""
+    number = float(value)
+    if number <= 0:
+        raise argparse.ArgumentTypeError("must be greater than 0")
+    return number
+
+
+def _non_negative_float(value: str) -> float:
+    """argparse type for options where 0 means "no limit" and negatives have no meaning."""
+    number = float(value)
+    if number < 0:
+        raise argparse.ArgumentTypeError("must be 0 or more")
+    return number
+
+
 def parse_args(argv=None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--model-name", default="bert-base-uncased", help="Hugging Face model or local folder")
     parser.add_argument("--semantic-model", default="sentence-transformers/all-MiniLM-L6-v2")
     parser.add_argument("--data-file", help="local CSV/JSON Lines copy of the dataset (columns '0'..'19')")
-    parser.add_argument("--n-pairs", type=int, default=500, help="use the first N pairs; 0 = all")
+    parser.add_argument("--n-pairs", type=_non_negative_int, default=500, help="use the first N pairs; 0 = all")
     parser.add_argument("--epochs", type=_positive_int, default=6, help="fixed number of epochs; the last one is kept")
-    parser.add_argument("--batch-size", type=int, default=8)
-    parser.add_argument("--learning-rate", type=float, default=5e-5)
-    parser.add_argument("--max-length", type=int, default=ModelConfig().max_length)
+    parser.add_argument("--batch-size", type=_positive_int, default=8)
+    parser.add_argument("--learning-rate", type=_positive_float, default=5e-5)
+    parser.add_argument("--max-length", type=_positive_int, default=ModelConfig().max_length)
     parser.add_argument(
-        "--max-minutes", type=float, default=0, help="stop fine-tuning after this many minutes (0 = no limit)"
+        "--max-minutes",
+        type=_non_negative_float,
+        default=0,
+        help="stop fine-tuning after the epoch that passes this many minutes (0 = no limit)",
     )
-    parser.add_argument("--threads", type=int, default=0, help="torch CPU threads (0 = torch default)")
-    parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument(
+        "--threads",
+        type=_non_negative_int,
+        default=0,
+        help="CPU threads for torch (fine-tuning and sentence embeddings); NumPy and scikit-learn keep their "
+        "own defaults (0 = torch default)",
+    )
+    parser.add_argument("--seed", type=_non_negative_int, default=42)
     parser.add_argument("--artifacts-dir", default="artifacts")
     return parser.parse_args(argv)
 
@@ -187,6 +219,7 @@ def fine_tune(train_df, val_df, mapping, args, config: ModelConfig) -> dict:
     logger.info("%d of %d validation replies also occur in training", len(val_seen_y), len(val_y))
 
     history = []
+    stopped_by_time_limit = False
     started = time.time()
     for epoch in range(1, args.epochs + 1):
         batches = _batches(train_enc, train_y, args.batch_size, shuffle=True, generator=generator)
@@ -208,14 +241,28 @@ def fine_tune(train_df, val_df, mapping, args, config: ModelConfig) -> dict:
             record["val_seen_replies"]["top5"],
             minutes,
         )
-        if args.max_minutes and minutes >= args.max_minutes:
-            logger.info("Stopping after %.1f minutes (--max-minutes)", minutes)
+        if args.max_minutes and minutes >= args.max_minutes and epoch < args.epochs:
+            # The learning-rate schedule was planned for all requested epochs, so it has not decayed to zero yet
+            stopped_by_time_limit = True
+            logger.warning(
+                "Stopped after %d of %d epochs: --max-minutes %g reached after %.1f minutes. The learning-rate "
+                "schedule did not finish, so this classifier is not what a full run would give.",
+                epoch,
+                args.epochs,
+                args.max_minutes,
+                minutes,
+            )
             break
 
     Path(config.model_path).mkdir(parents=True, exist_ok=True)
     model.save_pretrained(config.model_path)
     tokenizer.save_pretrained(config.model_path)
-    return {"history": history, "epochs_run": len(history), "minutes": round((time.time() - started) / 60, 2)}
+    return {
+        "history": history,
+        "epochs_run": len(history),
+        "stopped_by_time_limit": stopped_by_time_limit,
+        "minutes": round((time.time() - started) / 60, 2),
+    }
 
 
 def save_splits(splits_dir: Path, splits: dict) -> None:
@@ -237,6 +284,8 @@ def training_summary(args, pairs, splits: dict, mapping: dict, result: dict) -> 
         "responses_in_bank": len(mapping),
         "classes_seen_in_training": int(splits["train"]["answer"].nunique()),
         "epochs_requested": args.epochs,
+        "epochs": result["epochs_run"],  # shown on the Performance page
+        "max_minutes": args.max_minutes,
         "batch_size": args.batch_size,
         "learning_rate": args.learning_rate,
         "max_length": args.max_length,
@@ -249,7 +298,6 @@ def main(argv=None) -> None:
     args = parse_args(argv)
     configure_logging()
     if args.threads:
-        os.environ.setdefault("OMP_NUM_THREADS", str(args.threads))
         import torch
 
         torch.set_num_threads(args.threads)
@@ -276,6 +324,8 @@ def main(argv=None) -> None:
     training_config = training_summary(args, pairs, splits, mapping, result)
     with open(Path(config.model_path) / "training_config.json", "w", encoding="utf-8") as file:
         json.dump(training_config, file, indent=2)
+    if result["stopped_by_time_limit"]:
+        logger.warning("Training was cut short by --max-minutes; training_config.json records this.")
     logger.info("Done after %d epochs. Next: python scripts/evaluate.py", result["epochs_run"])
 
 

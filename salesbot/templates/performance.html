@@ -24,7 +24,10 @@ python scripts/evaluate.py</code></pre>
   <section class="report" aria-labelledby="results-title">
     <header class="report__head">
       <h2 id="results-title">Results on {{ metrics.test_messages }} held-out customer messages</h2>
-      <p class="muted small">{{ metrics.responses_in_bank }} replies in the bank{% if metrics.training %}, classifier {{ metrics.training.get('model_name', '') }} trained for {{ metrics.training.get('epochs', '?') }} epochs{% endif %}. Each rate has a 95% interval because the test set is small.</p>
+      {% set training = metrics.get('training') or {} %}
+      {# Older training configs saved only epochs_run; without either key the epoch count is left out #}
+      {% set epochs = training.get('epochs') or training.get('epochs_run') %}
+      <p class="muted small">{{ metrics.responses_in_bank }} replies in the bank{% if training %}, classifier {{ training.get('model_name', '') }}{% if epochs %} trained for {{ epochs }} epoch{{ '' if epochs == 1 else 's' }}{% endif %}{% if training.get('stopped_by_time_limit') %} (cut short by the time limit; {{ training.get('epochs_requested') }} were planned){% endif %}{% endif %}. Each rate has a 95% interval because the test set is small.</p>
     </header>
 
     <dl class="kpis">

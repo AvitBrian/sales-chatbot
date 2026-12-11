@@ -101,7 +101,8 @@ def test_performance_page_without_results(client):
     assert b"No results yet" in page.data
 
 
-def test_performance_page_shows_results(client, config):
+def _metrics_file(config, training=None):
+    """Write a small metrics.json like evaluate.py does, optionally with a saved training config."""
     import json
     from pathlib import Path
 
@@ -122,11 +123,41 @@ def test_performance_page_shows_results(client, config):
             "agreement_k": {"1": rate},
         },
     }
+    if training is not None:
+        metrics["training"] = training
     Path(config.artifacts_dir).mkdir(parents=True)
     Path(config.artifacts_dir, "metrics.json").write_text(json.dumps(metrics))
+
+
+def test_performance_page_shows_results(client, config):
+    _metrics_file(config)
     page = client.get("/performance").data
     assert b"Results on 5 held-out customer messages" in page and b"<svg" in page
     assert b"Nearest question by meaning" in page
+
+
+def test_performance_page_shows_epochs(client, config):
+    _metrics_file(config, training={"model_name": "tiny-bert", "epochs_requested": 6, "epochs": 6})
+    assert b"classifier tiny-bert trained for 6 epochs." in client.get("/performance").data
+
+
+def test_performance_page_reads_epochs_run_from_older_configs(client, config):
+    _metrics_file(config, training={"model_name": "tiny-bert", "epochs_requested": 6, "epochs_run": 1})
+    assert b"classifier tiny-bert trained for 1 epoch." in client.get("/performance").data
+
+
+def test_performance_page_leaves_out_unknown_epochs(client, config):
+    _metrics_file(config, training={"model_name": "tiny-bert"})
+    page = client.get("/performance").data
+    assert b"classifier tiny-bert." in page
+    assert b"trained for" not in page
+
+
+def test_performance_page_says_when_training_was_cut_short(client, config):
+    training = {"model_name": "tiny-bert", "epochs_requested": 6, "epochs": 2, "stopped_by_time_limit": True}
+    _metrics_file(config, training=training)
+    page = client.get("/performance").data
+    assert b"trained for 2 epochs (cut short by the time limit; 6 were planned)" in page
 
 
 def test_about_page(client):

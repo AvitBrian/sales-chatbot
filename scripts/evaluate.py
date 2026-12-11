@@ -41,11 +41,19 @@ SWEEP = range(1, 11)  # the predictor ranks 10 replies per method so the rule ca
 logger = logging.getLogger("evaluate")
 
 
+def _positive_int(value: str) -> int:
+    """argparse type for options that must be at least 1."""
+    number = int(value)
+    if number < 1:
+        raise argparse.ArgumentTypeError("must be at least 1")
+    return number
+
+
 def parse_args(argv=None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--artifacts-dir", default="artifacts")
     parser.add_argument("--figures-dir", default=str(ROOT / "docs" / "figures"))
-    parser.add_argument("--top-k", type=int, default=5)
+    parser.add_argument("--top-k", type=_positive_int, default=5)
     return parser.parse_args(argv)
 
 
@@ -179,6 +187,8 @@ def main(argv=None) -> None:
     training_config = Path(config.model_path) / "training_config.json"
     if training_config.exists():
         metrics["training"] = json.loads(training_config.read_text(encoding="utf-8"))
+        if metrics["training"].get("stopped_by_time_limit"):
+            logger.warning("The classifier was trained with a cut-short schedule (--max-minutes); see metrics.json")
 
     (root / "metrics.json").write_text(json.dumps(metrics, indent=2), encoding="utf-8")
     rows.to_csv(root / "test_predictions.csv", index=False)
