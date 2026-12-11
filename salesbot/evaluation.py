@@ -11,6 +11,7 @@ from collections.abc import Callable, Sequence
 
 import numpy as np
 from sklearn.feature_extraction.text import TfidfVectorizer
+from sklearn.metrics.pairwise import linear_kernel
 
 from .models import agreement_rule
 from .preprocessing import TextPreprocessor
@@ -39,6 +40,7 @@ def rate(hits: int, n: int) -> dict:
 
 
 def topk_hits(rankings: Sequence[Sequence[int]], gold: Sequence[int], k: int) -> int:
+    """How many true reply IDs appear in the first k entries of their ranking."""
     return sum(1 for ranking, g in zip(rankings, gold) if g in list(ranking)[:k])
 
 
@@ -69,12 +71,18 @@ def ranking_metrics(rankings: Sequence[Sequence[int]], gold: Sequence[int], resp
     }
 
 
+def _tfidf_similarities(documents: Sequence[str], queries: Sequence[str]) -> np.ndarray:
+    """Cosine similarity of every query to every document, with TF-IDF over word 1-2 grams fitted on the documents."""
+    vectorizer = TfidfVectorizer(ngram_range=(1, 2), sublinear_tf=True)
+    document_vectors = vectorizer.fit_transform([TextPreprocessor.prepare_query(d) for d in documents])
+    query_vectors = vectorizer.transform([TextPreprocessor.prepare_query(q) for q in queries])
+    # TF-IDF rows have unit length, so the dot product is the cosine similarity
+    return linear_kernel(query_vectors, document_vectors)
+
+
 def tfidf_response_rankings(queries: Sequence[str], responses: Sequence[str], k: int) -> list[list[int]]:
     """Baseline 1: rank bank replies by TF-IDF cosine similarity to the customer message."""
-    prep = TextPreprocessor.prepare_query
-    vectorizer = TfidfVectorizer(ngram_range=(1, 2), sublinear_tf=True)
-    bank = vectorizer.fit_transform([prep(r) for r in responses])
-    scores = (vectorizer.transform([prep(q) for q in queries]) @ bank.T).toarray()
+    scores = _tfidf_similarities(responses, queries)
     return [list(np.argsort(-row, kind="stable")[:k]) for row in scores]
 
 
@@ -82,10 +90,7 @@ def tfidf_question_rankings(
     train_questions: Sequence[str], train_answer_ids: Sequence[int], queries: Sequence[str], k: int
 ) -> list[list[int]]:
     """Baseline 2: the replies of the nearest training questions, without duplicates."""
-    prep = TextPreprocessor.prepare_query
-    vectorizer = TfidfVectorizer(ngram_range=(1, 2), sublinear_tf=True)
-    train = vectorizer.fit_transform([prep(q) for q in train_questions])
-    scores = (vectorizer.transform([prep(q) for q in queries]) @ train.T).toarray()
+    scores = _tfidf_similarities(train_questions, queries)
     return [_answers_of_nearest(row, train_answer_ids, k) for row in scores]
 
 
@@ -97,11 +102,14 @@ def semantic_question_rankings(
     k: int,
 ) -> list[list[int]]:
     """Experiment: the replies of the training questions closest in meaning (sentence embeddings)."""
-    scores = np.asarray(encode(queries)) @ np.asarray(encode(train_questions)).T
+    query_embeddings = np.asarray(encode(queries))
+    question_embeddings = np.asarray(encode(train_questions))
+    scores = query_embeddings @ question_embeddings.T
     return [_answers_of_nearest(row, train_answer_ids, k) for row in scores]
 
 
 def _answers_of_nearest(scores: np.ndarray, answer_ids: Sequence[int], k: int) -> list[int]:
+    """Walk the training questions from most to least similar and collect the first k distinct replies."""
     ranking: list[int] = []
     for idx in np.argsort(-scores, kind="stable"):
         if int(answer_ids[idx]) not in ranking:
@@ -111,18 +119,41 @@ def _answers_of_nearest(scores: np.ndarray, answer_ids: Sequence[int], k: int) -
     return ranking
 
 
+def _semantic_ids(prediction, k: int) -> list[int]:
+    """Reply IDs of the first k semantic matches."""
+    return [idx for idx, _ in prediction.semantic_top[:k]]
+
+
 def served_picks(predictions: Sequence, k: int) -> list[tuple[int, str]]:
     """What the app returns for each message when the rule checks the semantic top k."""
-    return [agreement_rule(p.classifier_top[0][0], [i for i, _ in p.semantic_top[:k]]) for p in predictions]
+    picks = []
+    for prediction in predictions:
+        classifier_pick = prediction.classifier_top[0][0]
+        picks.append(agreement_rule(classifier_pick, _semantic_ids(prediction, k)))
+    return picks
+
+
+def _count_correct(chosen_ids: Sequence[int], gold: Sequence[int]) -> int:
+    """How many chosen reply IDs equal the true ones."""
+    return sum(1 for chosen, true_id in zip(chosen_ids, gold) if chosen == true_id)
 
 
 def agreement_sweep(predictions: Sequence, gold: Sequence[int], ks: Sequence[int]) -> dict:
     """Exact-reply rate of the rule for each k, to choose how many semantic matches it checks."""
-    return {str(k): rate(sum(c == g for (c, _), g in zip(served_picks(predictions, k), gold)), len(gold)) for k in ks}
+    sweep = {}
+    for k in ks:
+        chosen_ids = [chosen for chosen, _ in served_picks(predictions, k)]
+        sweep[str(k)] = rate(_count_correct(chosen_ids, gold), len(gold))
+    return sweep
 
 
 def rate_by_group(hits: Sequence[bool], groups: Sequence[str]) -> dict:
-    return {g: rate(sum(h for h, x in zip(hits, groups) if x == g), groups.count(g)) for g in sorted(set(groups))}
+    """Hit rate within each group, e.g. test replies seen or unseen in training."""
+    rates = {}
+    for group in sorted(set(groups)):
+        group_hits = sum(hit for hit, hit_group in zip(hits, groups) if hit_group == group)
+        rates[group] = rate(group_hits, groups.count(group))
+    return rates
 
 
 def combined_metrics(predictions: Sequence, gold: Sequence[int], responses: Sequence[str], k: int) -> dict:
@@ -130,12 +161,12 @@ def combined_metrics(predictions: Sequence, gold: Sequence[int], responses: Sequ
     n = len(gold)
     picks = served_picks(predictions, k)
     chosen = [c for c, _ in picks]
-    in_topk = sum(1 for p in predictions if p.classifier_top[0][0] in [i for i, _ in p.semantic_top[:k]])
+    in_topk = sum(1 for p in predictions if p.classifier_top[0][0] in _semantic_ids(p, k))
     same_top1 = sum(1 for p in predictions if p.classifier_top[0][0] == p.semantic_top[0][0])
     methods = Counter(m for _, m in picks)
     return {
         "combined": {
-            "top1": rate(sum(1 for c, g in zip(chosen, gold) if c == g), n),
+            "top1": rate(_count_correct(chosen, gold), n),
             "token_f1": mean_token_f1(chosen, gold, responses),
             "answered_by": {m: rate(c, n) for m, c in sorted(methods.items())},
         },

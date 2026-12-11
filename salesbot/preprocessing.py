@@ -15,10 +15,12 @@ class TextPreprocessor:
 
     @staticmethod
     def clean_text(text: str) -> str:
+        """Lowercase, keep only letters and spaces, and collapse runs of whitespace."""
         text = str(text).lower()
         text = re.sub(r"[^a-z\s]", "", text)
         return re.sub(r"\s+", " ", text).strip()
 
     @classmethod
     def prepare_query(cls, text: str) -> str:
+        """The text as the classifier and the TF-IDF baselines read it: no speaker label, cleaned."""
         return cls.clean_text(cls.strip_speaker(text))

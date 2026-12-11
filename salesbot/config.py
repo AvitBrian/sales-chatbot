@@ -8,6 +8,7 @@ from pathlib import Path
 
 
 def _env_int(name: str, default: int) -> int:
+    """A positive integer from the environment, or `default` when the variable is unset or empty."""
     value = os.environ.get(name, "").strip()
     if not value:
         return default
@@ -40,14 +41,16 @@ class ModelConfig:
 
     @classmethod
     def from_env(cls) -> ModelConfig:
+        """Settings from the SALESBOT_* variables (see .env.example); unset ones keep the defaults above."""
         return cls(
-            artifacts_dir=os.environ.get("SALESBOT_ARTIFACTS_DIR", "artifacts"),
-            max_length=_env_int("SALESBOT_MAX_LENGTH", 64),
-            top_k=_env_int("SALESBOT_TOP_K", 5),
-            max_input_chars=_env_int("SALESBOT_MAX_INPUT_CHARS", 1000),
+            artifacts_dir=os.environ.get("SALESBOT_ARTIFACTS_DIR", cls.artifacts_dir),
+            max_length=_env_int("SALESBOT_MAX_LENGTH", cls.max_length),
+            top_k=_env_int("SALESBOT_TOP_K", cls.top_k),
+            max_input_chars=_env_int("SALESBOT_MAX_INPUT_CHARS", cls.max_input_chars),
         )
 
     def required_paths(self) -> dict:
+        """The files the app needs, by a name that is safe to show to users."""
         return {
             "classifier": self.model_path,
             "sentence model": self.semantic_model_path,
@@ -55,9 +58,13 @@ class ModelConfig:
             "response embeddings": self.embeddings_path,
         }
 
+    def _missing(self) -> dict:
+        return {name: path for name, path in self.required_paths().items() if not Path(path).exists()}
+
     def missing_names(self) -> list:
         """No paths, so safe to show to users."""
-        return [name for name, path in self.required_paths().items() if not Path(path).exists()]
+        return list(self._missing())
 
     def missing_paths(self) -> list:
-        return [f"{name} ({path})" for name, path in self.required_paths().items() if not Path(path).exists()]
+        """Names with their paths, for the server log."""
+        return [f"{name} ({path})" for name, path in self._missing().items()]

@@ -40,7 +40,10 @@ def load_conversations(data_file: str | None = None) -> list:
     """Read conversations from a local CSV/JSON Lines file, or download them from Hugging Face."""
     if data_file:
         path = Path(data_file)
-        frame = pd.read_csv(path, dtype=str) if path.suffix == ".csv" else pd.read_json(path, lines=True, dtype=str)
+        if path.suffix == ".csv":
+            frame = pd.read_csv(path, dtype=str)
+        else:
+            frame = pd.read_json(path, lines=True, dtype=str)
         frame.columns = [str(c) for c in frame.columns]  # pandas turns JSON keys "0".."19" into integers
         frame = frame.astype(object).where(frame.notna(), None)
         return frame.to_dict(orient="records")
@@ -52,6 +55,7 @@ def load_conversations(data_file: str | None = None) -> list:
 
 
 def load_pairs(data_file: str | None = None, n_pairs: int | None = 500) -> pd.DataFrame:
+    """Customer/salesperson pairs from the dataset, cut to the first n_pairs (None or 0 = all)."""
     pairs = conversations_to_pairs(load_conversations(data_file))
     if pairs.empty:
         raise ValueError("no customer/salesperson pairs found; the data needs columns '0'..'19' with the turns")
@@ -64,12 +68,13 @@ def split_by_conversation(
     pairs: pd.DataFrame, seed: int = 42, val_size: float = 0.15, test_size: float = 0.15
 ) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
     """70/15/15 split in which every conversation lands in exactly one split."""
-    groups = pairs["conversation_id"]
-    outer = GroupShuffleSplit(n_splits=1, test_size=val_size + test_size, random_state=seed)
-    train_idx, rest_idx = next(outer.split(pairs, groups=groups))
+    # First split off validation + test, then divide that part into validation and test
+    held_out_size = val_size + test_size
+    train_vs_rest = GroupShuffleSplit(n_splits=1, test_size=held_out_size, random_state=seed)
+    train_idx, rest_idx = next(train_vs_rest.split(pairs, groups=pairs["conversation_id"]))
     rest = pairs.iloc[rest_idx]
-    inner = GroupShuffleSplit(n_splits=1, test_size=test_size / (val_size + test_size), random_state=seed)
-    val_idx, test_idx = next(inner.split(rest, groups=rest["conversation_id"]))
+    val_vs_test = GroupShuffleSplit(n_splits=1, test_size=test_size / held_out_size, random_state=seed)
+    val_idx, test_idx = next(val_vs_test.split(rest, groups=rest["conversation_id"]))
     return (
         pairs.iloc[train_idx].reset_index(drop=True),
         rest.iloc[val_idx].reset_index(drop=True),
@@ -79,10 +84,14 @@ def split_by_conversation(
 
 def build_label_mapping(answers: Iterable[str]) -> dict[str, int]:
     """Give every distinct reply a class ID, in order of first appearance."""
-    unique = dict.fromkeys(a for a in answers if isinstance(a, str) and a)
-    return {answer: idx for idx, answer in enumerate(unique)}
+    mapping: dict[str, int] = {}
+    for answer in answers:
+        if isinstance(answer, str) and answer and answer not in mapping:
+            mapping[answer] = len(mapping)
+    return mapping
 
 
 def save_label_mapping(mapping: dict[str, int], path: str) -> None:
+    """Write the reply -> class ID mapping as JSON, keeping non-ASCII text readable."""
     with open(path, "w", encoding="utf-8") as file:
         json.dump(mapping, file, ensure_ascii=False, indent=0)
