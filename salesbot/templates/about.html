@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block title %}How it works{% endblock %}
+{% block content %}
+<div class="page prose">
+  <div class="page__head">
+    <h1>How it works</h1>
+    <p>A retrieval-based assistant: it never writes new text, it picks the best existing reply.</p>
+  </div>
+
+  <h2>Where the replies come from</h2>
+  <p>Every reply is a salesperson's sentence from the <a href="https://huggingface.co/datasets/goendalf666/sales-conversations">sales-conversations</a> dataset on Hugging Face. Because the bank is fixed, the assistant cannot mention real products, prices or stock.</p>
+
+  <h2>Choosing a reply</h2>
+  <ol class="steps">
+    <li><strong>Prepare the message.</strong> The speaker label is removed. For the classifier the text is also lowercased and reduced to letters, the same way as in training.</li>
+    <li><strong>Classifier.</strong> A fine-tuned BERT model treats every reply in the bank as a class and ranks them.</li>
+    <li><strong>Semantic search.</strong> A sentence-embedding model (all-MiniLM-L6-v2) compares the meaning of the message with every reply.</li>
+    <li><strong>Agreement rule.</strong> If the classifier's first choice is among the {{ top_k }} closest replies by meaning, the app returns it. Otherwise it returns the closest semantic match, so a confident but off-topic guess never gets through.</li>
+  </ol>
+  <p>Each reply in the chat shows which case applied and lets you open the other candidates both methods considered.</p>
+
+  <h2>Measuring it</h2>
+  <p>Conversations are split 70/15/15 by conversation, so turns of one conversation never sit in both training and test data. The <a href="{{ url_for('main.performance') }}">Performance</a> page compares every method, and two TF-IDF baselines, on the held-out messages.</p>
+
+  <h2>API</h2>
+  <p><code>POST /api/v1/predict</code> with <code>{"message": "..."}</code> returns the reply, how it was chosen, its similarity and the top candidates of each method. <code>GET /healthz</code> reports whether the models are loaded.</p>
+  <p class="muted small">Version {{ version }} · <a href="https://github.com/AvitBrian/sales-chatbot">Source on GitHub</a></p>
+</div>
+{% endblock %}
