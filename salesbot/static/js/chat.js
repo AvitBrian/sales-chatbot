@@ -69,7 +69,6 @@ document.addEventListener('DOMContentLoaded', () => {
         return box;
     };
 
-    // A bar for the similarity of the returned reply, clamped to 0..1, with the value next to it
     const similarityMeter = (similarity) => {
         const meter = el('span', 'meter', 'match');
         const bar = el('span', 'meter__bar');
@@ -81,7 +80,6 @@ document.addEventListener('DOMContentLoaded', () => {
         return meter;
     };
 
-    // The collapsible "Why this reply" box with both methods' top candidates
     const whyThisReply = (data) => {
         const why = el('details', 'why');
         why.append(el('summary', '', 'Why this reply'));
@@ -100,7 +98,7 @@ document.addEventListener('DOMContentLoaded', () => {
         meta.append(el('span', `method method--${data.method}`, METHODS[data.method] || data.method));
         meta.appendChild(similarityMeter(data.similarity));
         body.appendChild(meta);
-        if (data.alternatives) body.appendChild(whyThisReply(data));
+        body.appendChild(whyThisReply(data));
     };
 
     const sendMessage = async (message) => {

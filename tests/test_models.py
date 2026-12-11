@@ -46,7 +46,6 @@ def test_failed_load_is_retried_after_a_pause(config):
     with pytest.raises(ModelNotReady):
         manager.load()
     assert manager.load_calls == 1
-    # Training finishes: the next attempt after the pause succeeds, no restart needed
     manager.fail = ""
     manager.retry_seconds = 0
     manager.load()

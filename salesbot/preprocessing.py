@@ -10,12 +10,10 @@ SPEAKER_PREFIX = re.compile(r"^\s*(customer|salesman|salesperson)\s*:\s*", re.IG
 class TextPreprocessor:
     @staticmethod
     def strip_speaker(text: str) -> str:
-        """Remove a leading "Customer:" or "Salesman:" label from a dataset turn."""
         return SPEAKER_PREFIX.sub("", str(text)).strip()
 
     @staticmethod
     def clean_text(text: str) -> str:
-        """Lowercase, keep only letters and spaces, and collapse runs of whitespace."""
         text = str(text).lower()
         text = re.sub(r"[^a-z\s]", "", text)
         return re.sub(r"\s+", " ", text).strip()

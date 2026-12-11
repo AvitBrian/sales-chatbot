@@ -44,8 +44,6 @@ p { margin: 0 0 12px; }
 .small { font-size: 12px; }
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
-/* Header (grey band, current page as a white tab) */
-
 .masthead { background: var(--subtle); }
 .masthead__inner {
   max-width: 960px;
@@ -70,15 +68,11 @@ p { margin: 0 0 12px; }
   .nav a { padding: 4px 8px; }
 }
 
-/* Page */
-
 main { padding: 32px 16px 64px; }
 .page { max-width: 720px; margin: 0 auto; }
 .page--wide { max-width: 960px; }
 .page__head { padding-bottom: 16px; margin-bottom: 8px; border-bottom: 1px solid var(--border); }
 .page__head p { color: var(--muted); margin: 0; }
-
-/* Buttons and chips */
 
 .button {
   display: inline-flex;
@@ -111,8 +105,6 @@ main { padding: 32px 16px 64px; }
   text-align: left;
 }
 .chip:hover { border-color: var(--accent); color: var(--accent); }
-
-/* Chat */
 
 main.chat { padding: 0; min-height: calc(100vh - 56px); display: flex; flex-direction: column; }
 .chat__page { width: 100%; flex: 1; padding: 32px 16px 16px; }
@@ -167,8 +159,6 @@ main.chat { padding: 0; min-height: calc(100vh - 56px); display: flex; flex-dire
 .examples { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; }
 .examples__label { font-size: 12px; color: var(--muted); }
 
-/* Composer, pinned to the bottom */
-
 .composer { position: sticky; bottom: 0; background: linear-gradient(to bottom, rgba(255, 255, 255, 0), var(--bg) 24px); padding: 24px 16px 10px; }
 .composer__box { display: flex; align-items: flex-end; gap: 8px; padding: 6px 6px 6px 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--bg); box-shadow: 0 1px 3px rgba(31, 35, 40, 0.08); }
 .composer__box:focus-within { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
@@ -180,8 +170,6 @@ main.chat { padding: 0; min-height: calc(100vh - 56px); display: flex; flex-dire
 .send:hover { background: #0860ca; }
 .send[disabled] { opacity: 0.4; cursor: not-allowed; }
 .composer__note { margin: 8px auto 0; font-size: 11px; color: var(--muted); text-align: center; }
-
-/* Performance */
 
 .empty { margin-top: 24px; padding: 16px 20px; background: var(--subtle); border-radius: var(--radius); }
 .empty h2 { margin-top: 0; }

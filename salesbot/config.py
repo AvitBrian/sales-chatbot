@@ -1,5 +1,3 @@
-"""Settings for the models, the training script and the web app."""
-
 from __future__ import annotations
 
 import os
@@ -8,7 +6,6 @@ from pathlib import Path
 
 
 def _env_int(name: str, default: int) -> int:
-    """A positive integer from the environment, or `default` when the variable is unset or empty."""
     value = os.environ.get(name, "").strip()
     if not value:
         return default
@@ -20,11 +17,9 @@ def _env_int(name: str, default: int) -> int:
 
 @dataclass
 class ModelConfig:
-    """All paths default to one artifacts folder, so SALESBOT_ARTIFACTS_DIR moves everything at once."""
-
     artifacts_dir: str = "artifacts"
     model_path: str = ""  # fine-tuned classifier and its tokenizer
-    semantic_model_path: str = ""  # sentence-transformer used for semantic search
+    semantic_model_path: str = ""
     label_mapping_path: str = ""  # response text -> class ID
     embeddings_path: str = ""  # one embedding per response, row i = class ID i
     max_length: int = 64  # tokens; customer messages are short, so 512 only wasted time

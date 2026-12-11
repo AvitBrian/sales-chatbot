@@ -1,5 +1,3 @@
-"""Shared fixtures. No test downloads or loads a real model."""
-
 from __future__ import annotations
 
 import numpy as np
@@ -18,8 +16,6 @@ RESPONSES = [
 
 
 class FakeModelManager(ModelManager):
-    """A ModelManager whose load() fills in a tiny bank instead of reading files."""
-
     def __init__(self, config: ModelConfig, fail: str = ""):
         super().__init__(config)
         self.fail = fail

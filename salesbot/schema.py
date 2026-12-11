@@ -1,5 +1,3 @@
-"""Validation of incoming chat messages, shared by the JSON API and the legacy route."""
-
 from __future__ import annotations
 
 from typing import Any

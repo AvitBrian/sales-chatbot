@@ -1,5 +1,3 @@
-"""Dataset preparation: conversations -> (customer message, salesperson reply) pairs -> splits."""
-
 from __future__ import annotations
 
 import json
@@ -19,7 +17,6 @@ MAX_TURNS = 20  # the dataset stores each conversation as columns "0" .. "19"
 
 
 def conversations_to_pairs(rows: Iterable[dict], max_turns: int = MAX_TURNS) -> pd.DataFrame:
-    """Turns 0, 2, 4, ... are the customer and 1, 3, 5, ... the salesperson's reply."""
     records = []
     for conversation_id, row in enumerate(rows):
         for i in range(0, max_turns, 2):
@@ -37,7 +34,6 @@ def conversations_to_pairs(rows: Iterable[dict], max_turns: int = MAX_TURNS) -> 
 
 
 def load_conversations(data_file: str | None = None) -> list:
-    """Read conversations from a local CSV/JSON Lines file, or download them from Hugging Face."""
     if data_file:
         path = Path(data_file)
         if path.suffix == ".csv":
@@ -68,7 +64,6 @@ def split_by_conversation(
     pairs: pd.DataFrame, seed: int = 42, val_size: float = 0.15, test_size: float = 0.15
 ) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
     """70/15/15 split in which every conversation lands in exactly one split."""
-    # First split off validation + test, then divide that part into validation and test
     held_out_size = val_size + test_size
     train_vs_rest = GroupShuffleSplit(n_splits=1, test_size=held_out_size, random_state=seed)
     train_idx, rest_idx = next(train_vs_rest.split(pairs, groups=pairs["conversation_id"]))
@@ -83,7 +78,6 @@ def split_by_conversation(
 
 
 def build_label_mapping(answers: Iterable[str]) -> dict[str, int]:
-    """Give every distinct reply a class ID, in order of first appearance."""
     mapping: dict[str, int] = {}
     for answer in answers:
         if isinstance(answer, str) and answer and answer not in mapping:
@@ -92,6 +86,5 @@ def build_label_mapping(answers: Iterable[str]) -> dict[str, int]:
 
 
 def save_label_mapping(mapping: dict[str, int], path: str) -> None:
-    """Write the reply -> class ID mapping as JSON, keeping non-ASCII text readable."""
     with open(path, "w", encoding="utf-8") as file:
         json.dump(mapping, file, ensure_ascii=False, indent=0)

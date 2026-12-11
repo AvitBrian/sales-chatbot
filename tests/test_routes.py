@@ -68,7 +68,7 @@ def test_healthz_ok(client):
 def test_missing_models_give_503_with_reason(config):
     predictor = FakePredictor(FakeModelManager(config, fail="trained artifacts are missing: classifier"))
     client = create_app(config=config, predictor=predictor).test_client()
-    assert client.get("/").status_code == 200  # the page still loads
+    assert client.get("/").status_code == 200
     res = client.post("/api/v1/predict", json={"message": "hello"})
     assert res.status_code == 503
     assert "artifacts are missing" in res.get_json()["error"]
@@ -102,7 +102,6 @@ def test_performance_page_without_results(client):
 
 
 def _metrics_file(config, training=None):
-    """Write a small metrics.json like evaluate.py does, optionally with a saved training config."""
     import json
     from pathlib import Path
 

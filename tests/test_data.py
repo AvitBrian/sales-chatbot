@@ -34,7 +34,6 @@ def test_split_keeps_each_conversation_in_one_split():
     ids = [set(frame["conversation_id"]) for frame in (train, val, test)]
     assert not (ids[0] & ids[1]) and not (ids[0] & ids[2]) and not (ids[1] & ids[2])
     assert len(train) + len(val) + len(test) == len(pairs)
-    # Same seed, same split
     again = split_by_conversation(pairs, seed=1)[2]
     pd.testing.assert_frame_equal(test, again)
 

@@ -1,5 +1,3 @@
-"""Plain SVG charts of the evaluation results (no plotting library)."""
-
 from __future__ import annotations
 
 from collections.abc import Sequence
@@ -44,7 +42,6 @@ def bar_chart(
         return f"{value:.0%}" if percent else f"{value:.2f}"
 
     body: list[str] = []
-    # Grid lines and labels at 0%, 25%, 50%, 75% and 100% of max_value
     for i in range(5):
         tick = max_value * i / 4
         body.append(
@@ -87,7 +84,6 @@ def bar_chart(
 
 
 def _rate_or_none(block: dict, key: str) -> float | None:
-    """The rate stored under `key`, or None where the method has no such metric."""
     return block[key]["rate"] if key in block else None
 
 
@@ -96,7 +92,6 @@ def _top1_and_topk(block: dict, k: int) -> list[float | None]:
 
 
 def hit_rate_chart(metrics: dict) -> str:
-    """Top-1 and top-k exact-reply rates of every method."""
     k = metrics["top_k"]
     baselines = metrics["baselines"]
     rows = [
@@ -114,7 +109,6 @@ def hit_rate_chart(metrics: dict) -> str:
 
 
 def agreement_k_chart(metrics: dict) -> str:
-    """Exact-reply rate of the agreement rule for each number of semantic matches it checks."""
     sweep = metrics.get("experiments", {}).get("agreement_k", {})
     rows = []
     for k, result in sweep.items():
@@ -134,7 +128,6 @@ def agreement_k_chart(metrics: dict) -> str:
 
 
 def token_f1_chart(metrics: dict) -> str:
-    """Mean token F1 of every method's first reply."""
     rows = [
         ("Classifier", [metrics["classifier"]["token_f1"]]),
         ("Semantic search", [metrics["semantic"]["token_f1"]]),

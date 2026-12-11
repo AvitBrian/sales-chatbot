@@ -1,5 +1,3 @@
-"""Model loading and the agreement rule: the classifier's pick if it is in the semantic top-k, else the top match."""
-
 from __future__ import annotations
 
 import json
@@ -17,7 +15,6 @@ from .preprocessing import TextPreprocessor
 
 logger = logging.getLogger(__name__)
 
-# How the final answer was chosen (shown in the chat UI and returned by the API)
 METHOD_AGREEMENT = "agreement"  # classifier and semantic search pick the same response
 METHOD_CLASSIFIER = "classifier"  # classifier's pick is in the semantic top-k, but not first
 METHOD_SEMANTIC = "semantic"  # classifier's pick is not in the semantic top-k
@@ -32,8 +29,6 @@ class ModelNotReady(RuntimeError):
 
 @dataclass
 class Prediction:
-    """The reply returned for one message, how it was chosen, and both methods' ranked candidates (ID, score)."""
-
     response: str
     method: str
     similarity: float  # cosine similarity between the message and the returned response
@@ -43,7 +38,6 @@ class Prediction:
 
     @property
     def response_id(self) -> int:
-        """Class ID of the returned reply."""
         if self.method == METHOD_SEMANTIC:
             return self.semantic_top[0][0]
         return self.classifier_top[0][0]
@@ -70,15 +64,13 @@ def responses_from_mapping(label_mapping: dict[str, int]) -> list[str]:
 
 
 class ModelManager:
-    """Loads the trained artifacts once, on first use, and holds them for the predictor."""
-
     def __init__(self, config: ModelConfig):
         self.config = config
         self._lock = threading.Lock()
         self._loaded = False
         self.error: str | None = None
         self._failed_at = 0.0
-        self.retry_seconds = 10.0  # wait between load attempts after a failure
+        self.retry_seconds = 10.0
         self.label_mapping: dict[str, int] = {}
         self.responses: list[str] = []
         self.bert_model: Any = None
@@ -180,8 +172,6 @@ class ModelManager:
 
 
 class ResponsePredictor:
-    """Answers a customer message with the agreement rule."""
-
     def __init__(self, model_manager: ModelManager):
         self.model_manager = model_manager
         self.preprocessor = TextPreprocessor()
@@ -198,7 +188,6 @@ class ResponsePredictor:
         return scores[0]
 
     def _classifier_probs(self, text: str) -> np.ndarray:
-        """Softmax over all replies from the fine-tuned classifier."""
         import torch
 
         inputs = self.model_manager.tokenizer(
