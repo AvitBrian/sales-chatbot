@@ -50,14 +50,27 @@ def load_conversations(data_file: str | None = None) -> list:
     return list(load_dataset(DATASET_NAME, split="train"))
 
 
-def load_pairs(data_file: str | None = None, n_pairs: int | None = 500) -> pd.DataFrame:
-    """Customer/salesperson pairs from the dataset, cut to the first n_pairs (None or 0 = all)."""
+def load_all_pairs(data_file: str | None = None) -> pd.DataFrame:
     pairs = conversations_to_pairs(load_conversations(data_file))
     if pairs.empty:
         raise ValueError("no customer/salesperson pairs found; the data needs columns '0'..'19' with the turns")
+    return pairs
+
+
+def load_pairs(data_file: str | None = None, n_pairs: int | None = 500) -> pd.DataFrame:
+    """Customer/salesperson pairs from the dataset, cut to the first n_pairs (None or 0 = all)."""
+    pairs = load_all_pairs(data_file)
     if n_pairs:
         pairs = pairs.head(n_pairs).reset_index(drop=True)
     return pairs
+
+
+def extra_training_pairs(all_pairs: pd.DataFrame, sample: pd.DataFrame, limit: int) -> pd.DataFrame:
+    """Up to `limit` more pairs for training, from conversations with no turn in the sample, so none of
+    them shares a conversation with a validation or test message."""
+    used = set(sample["conversation_id"])
+    rest = all_pairs.iloc[len(sample) :]
+    return rest[~rest["conversation_id"].isin(used)].head(max(limit, 0)).reset_index(drop=True)
 
 
 def split_by_conversation(

@@ -10,10 +10,10 @@
 
   <h2>Choosing a reply</h2>
   <ol class="steps">
-    <li><strong>Prepare the message.</strong> The speaker label is removed. For the classifier the text is also lowercased and reduced to letters, the same way as in training.</li>
-    <li><strong>Classifier.</strong> A fine-tuned BERT model treats every reply in the bank as a class and ranks them.</li>
-    <li><strong>Semantic search.</strong> A sentence-embedding model (all-MiniLM-L6-v2) compares the meaning of the message with every reply.</li>
-    <li><strong>Agreement rule.</strong> If the classifier's first choice is among the {{ top_k }} closest replies by meaning, the app returns it. Otherwise it returns the closest semantic match, so a confident but off-topic guess never gets through.</li>
+    <li><strong>Prepare the message.</strong> The speaker label is removed.</li>
+    <li><strong>Shortlist.</strong> A sentence-embedding model, fine-tuned on customer and salesperson turns, compares the meaning of the message with every reply and keeps the closest few.</li>
+    <li><strong>Re-rank.</strong> A fine-tuned BERT model reads the message together with each reply on the shortlist and scores how well that reply answers it.</li>
+    <li><strong>Combine.</strong> How much weight BERT's score gets against the matcher's was chosen on validation messages.</li>
   </ol>
 
   <section class="inspect" aria-labelledby="inspect-title">
@@ -27,8 +27,8 @@
       <p class="inspect__reply" id="inspect-reply"></p>
       <p class="inspect__how"><span class="method" id="inspect-method"></span> <span class="muted" id="inspect-similarity"></span></p>
       <div class="inspect__lists">
-        <div><h3>Classifier, by confidence</h3><ol id="inspect-classifier"></ol></div>
-        <div><h3>Semantic search, by similarity</h3><ol id="inspect-semantic"></ol></div>
+        <div><h3>Matcher, closest replies by meaning</h3><ol id="inspect-semantic"></ol></div>
+        <div><h3>BERT, the shortlist re-ranked</h3><ol id="inspect-reranked"></ol></div>
       </div>
     </div>
   </section>
@@ -37,7 +37,7 @@
   <p>Conversations are split 70/15/15 by conversation, so turns of one conversation never sit in both training and test data. The <a href="{{ url_for('main.performance') }}">Performance</a> page compares every method, and two TF-IDF baselines, on the held-out messages.</p>
 
   <h2>API</h2>
-  <p><code>POST /api/v1/predict</code> with <code>{"message": "..."}</code> returns the reply, how it was chosen, its similarity and the top candidates of each method. <code>GET /healthz</code> reports whether the models are loaded.</p>
+  <p><code>POST /api/v1/predict</code> with <code>{"message": "..."}</code> returns the reply, how it was chosen, its similarity and BERT's score, and the top replies of each model. <code>GET /healthz</code> reports whether the models are loaded.</p>
   <p class="muted small">Version {{ version }} · <a href="https://github.com/AvitBrian/sales-chatbot">Source on GitHub</a></p>
 </div>
 <script src="{{ url_for('static', filename='js/inspect.js') }}"></script>

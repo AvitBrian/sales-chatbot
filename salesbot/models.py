@@ -5,7 +5,6 @@ import logging
 import threading
 import time
 from dataclasses import dataclass, field
-from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -15,10 +14,13 @@ from .preprocessing import TextPreprocessor
 
 logger = logging.getLogger(__name__)
 
-METHOD_AGREEMENT = "agreement"  # classifier and semantic search pick the same response
-METHOD_CLASSIFIER = "classifier"  # classifier's pick is in the semantic top-k, but not first
-METHOD_SEMANTIC = "semantic"  # classifier's pick is not in the semantic top-k
+METHOD_AGREEMENT = "agreement"  # BERT kept the matcher's closest reply first
+METHOD_RERANKED = "reranked"  # BERT moved another reply from the shortlist to first
+METHOD_SEMANTIC = "semantic"  # validation chose the matcher alone, so BERT was not used
 
+RULE_MATCHER = "matcher"
+RULE_RERANK = "rerank"
+RULE_BLEND = "blend"
 
 RETRY_HINT = "Run `python scripts/train.py`; the app loads the models on a later request, no restart needed."
 
@@ -31,29 +33,35 @@ class ModelNotReady(RuntimeError):
 class Prediction:
     response: str
     method: str
-    similarity: float  # cosine similarity between the message and the returned response
-    classifier_confidence: float  # softmax probability of the classifier's top class
-    classifier_top: list[tuple[int, float]] = field(default_factory=list)
-    semantic_top: list[tuple[int, float]] = field(default_factory=list)
+    similarity: float  # cosine similarity between the message and the returned reply
+    rerank_score: float  # BERT's score for the returned reply, 0 to 1
+    ranked: list[tuple[int, float]] = field(default_factory=list)  # replies by the combined score
+    semantic_top: list[tuple[int, float]] = field(default_factory=list)  # replies by similarity alone
+    reranked: list[tuple[int, float]] = field(default_factory=list)  # the shortlist by BERT's score
 
     @property
     def response_id(self) -> int:
-        if self.method == METHOD_SEMANTIC:
-            return self.semantic_top[0][0]
-        return self.classifier_top[0][0]
+        return self.ranked[0][0]
 
 
-def agreement_rule(classifier_pick: int, semantic_ids: list[int]) -> tuple[int, str]:
-    """Trust the classifier only when semantic search also ranks its pick in the top k."""
-    if classifier_pick == semantic_ids[0]:
-        return classifier_pick, METHOD_AGREEMENT
-    if classifier_pick in semantic_ids:
-        return classifier_pick, METHOD_CLASSIFIER
-    return semantic_ids[0], METHOD_SEMANTIC
+def combine_scores(similarity: np.ndarray, shortlist: np.ndarray, rerank_scores: np.ndarray, rule: dict) -> np.ndarray:
+    """One score per reply. The shortlist is ordered by the rule; every other reply follows by similarity."""
+    name = rule["name"]
+    if name == RULE_MATCHER:
+        return similarity
+    # Similarity is between -1 and 1, so this puts every reply off the shortlist below it
+    scores = similarity - 10.0
+    if name == RULE_RERANK:
+        scores[shortlist] = 1.0 + rerank_scores
+    elif name == RULE_BLEND:
+        scores[shortlist] = similarity[shortlist] + rule["value"] * rerank_scores
+    else:
+        raise ValueError(f"unknown rule {name!r}")
+    return scores
 
 
 def responses_from_mapping(label_mapping: dict[str, int]) -> list[str]:
-    """Order by ID, not JSON key order, so replies, embedding rows and classifier outputs stay aligned."""
+    """Order by ID, not JSON key order, so replies and embedding rows stay aligned."""
     ids = sorted(label_mapping.values())
     if ids != list(range(len(ids))):
         raise ModelNotReady("label mapping IDs must be the integers 0..n-1 without gaps or duplicates")
@@ -73,10 +81,11 @@ class ModelManager:
         self.retry_seconds = 10.0
         self.label_mapping: dict[str, int] = {}
         self.responses: list[str] = []
-        self.bert_model: Any = None
-        self.tokenizer: Any = None
+        self.reranker: Any = None
         self.semantic_model: Any = None
         self.response_embeddings: np.ndarray | None = None
+        self.rule: dict = {"name": RULE_MATCHER}
+        self.depth = 10
         self.max_length = config.max_length
 
     @property
@@ -103,7 +112,7 @@ class ModelManager:
                 raise ModelNotReady(self.error) from exc
             self.error = None
             self._loaded = True
-            logger.info("Models loaded: %d responses in the bank", len(self.responses))
+            logger.info("Models loaded: %d replies, shortlist of %d", len(self.responses), self.depth)
 
     def _fail(self, message: str) -> None:
         self.error = message
@@ -118,9 +127,8 @@ class ModelManager:
             raise ModelNotReady(f"the models are not trained yet (missing: {names}). {RETRY_HINT}")
         self.label_mapping = self._load_label_mapping()
         self.responses = responses_from_mapping(self.label_mapping)
-        self.max_length = self._load_max_length()
-        self.bert_model = self._load_bert_model()
-        self.tokenizer = self._load_tokenizer()
+        self._load_settings()
+        self.reranker = self._load_reranker()
         self.semantic_model = self._load_semantic_model()
         self.response_embeddings = self._load_response_embeddings()
         self._check_sizes()
@@ -129,25 +137,17 @@ class ModelManager:
         with open(self.config.label_mapping_path, encoding="utf-8") as file:
             return {str(k): int(v) for k, v in json.load(file).items()}
 
-    def _load_max_length(self) -> int:
-        """Use the max_length the classifier was trained with, if train.py recorded it."""
-        training_config = Path(self.config.model_path) / "training_config.json"
-        if training_config.exists():
-            with open(training_config, encoding="utf-8") as file:
-                return int(json.load(file).get("max_length", self.config.max_length))
-        return self.config.max_length
+    def _load_settings(self) -> None:
+        with open(self.config.settings_path, encoding="utf-8") as file:
+            settings = json.load(file)
+        self.rule = dict(settings["rule"])
+        self.depth = int(settings["depth"])
+        self.max_length = int(settings.get("max_length", self.config.max_length))
 
-    def _load_bert_model(self) -> Any:
-        from transformers import AutoModelForSequenceClassification
+    def _load_reranker(self) -> Any:
+        from sentence_transformers import CrossEncoder
 
-        model = AutoModelForSequenceClassification.from_pretrained(self.config.model_path)
-        model.eval()
-        return model
-
-    def _load_tokenizer(self) -> Any:
-        from transformers import AutoTokenizer
-
-        return AutoTokenizer.from_pretrained(self.config.model_path)
+        return CrossEncoder(self.config.reranker_path, max_length=self.max_length, device="cpu")
 
     def _load_semantic_model(self) -> Any:
         from sentence_transformers import SentenceTransformer
@@ -163,11 +163,9 @@ class ModelManager:
     def _check_sizes(self) -> None:
         n = len(self.responses)
         rows = self.response_embeddings.shape[0]
-        labels = int(self.bert_model.config.num_labels)
-        if rows != n or labels != n:
+        if rows != n:
             raise ModelNotReady(
-                f"the trained files do not match: {n} replies in the label mapping, {rows} embeddings, "
-                f"{labels} classifier outputs. {RETRY_HINT}"
+                f"the trained files do not match: {n} replies in the label mapping and {rows} embeddings. {RETRY_HINT}"
             )
 
 
@@ -187,57 +185,56 @@ class ResponsePredictor:
         scores = query_embedding @ self.model_manager.response_embeddings.T
         return scores[0]
 
-    def _classifier_probs(self, text: str) -> np.ndarray:
-        import torch
-
-        inputs = self.model_manager.tokenizer(
-            text,
-            return_tensors="pt",
-            truncation=True,
-            max_length=self.model_manager.max_length,
-        )
-        with torch.no_grad():
-            logits = self.model_manager.bert_model(**inputs).logits
-        return torch.softmax(logits, dim=-1)[0].cpu().numpy()
+    def _rerank_scores(self, message: str, ids: np.ndarray) -> np.ndarray:
+        responses = self.model_manager.responses
+        pairs = [(message, responses[i]) for i in ids]
+        return np.asarray(self.model_manager.reranker.predict(pairs, show_progress_bar=False), dtype=np.float32)
 
     @staticmethod
     def _top(scores: np.ndarray, k: int) -> list[tuple[int, float]]:
-        """The k highest scores as (reply ID, score); ties keep the lower ID first."""
+        """The k highest scores as (ID, score); ties keep the lower ID first."""
         k = min(k, len(scores))
         indices = np.argsort(-scores, kind="stable")[:k]
         return [(int(i), float(scores[i])) for i in indices]
 
-    # semantic_search, predict_with_bert and get_response keep their older names for existing callers;
-    # the app and evaluate.py use predict().
+    def score(self, input_text: str) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        """Similarity to every reply, the matcher's shortlist, and BERT's score for each reply on it."""
+        self.model_manager.load()
+        message = self.preprocessor.strip_speaker(input_text)
+        similarity = self._semantic_scores(message)
+        shortlist = np.argsort(-similarity, kind="stable")[: self.model_manager.depth]
+        return similarity, shortlist, self._rerank_scores(message, shortlist)
+
+    def predict(self, input_text: str) -> Prediction:
+        similarity, shortlist, rerank_scores = self.score(input_text)
+        manager = self.model_manager
+        combined = combine_scores(similarity, shortlist, rerank_scores, manager.rule)
+        ranked = self._top(combined, self.top_k)
+        chosen = ranked[0][0]
+        bert_score = dict(zip(map(int, shortlist), map(float, rerank_scores)))
+
+        if manager.rule["name"] == RULE_MATCHER:
+            method = METHOD_SEMANTIC
+        elif chosen == int(shortlist[0]):
+            method = METHOD_AGREEMENT
+        else:
+            method = METHOD_RERANKED
+
+        reranked = sorted(bert_score.items(), key=lambda item: -item[1])
+        return Prediction(
+            response=manager.responses[chosen],
+            method=method,
+            similarity=float(similarity[chosen]),
+            rerank_score=bert_score.get(chosen, 0.0),
+            ranked=ranked,
+            semantic_top=self._top(similarity, self.top_k),
+            reranked=reranked[: self.top_k],
+        )
 
     def semantic_search(self, query: str) -> list[tuple[str, float]]:
         self.model_manager.load()
         scores = self._semantic_scores(self.preprocessor.strip_speaker(query))
         return [(self.model_manager.responses[i], s) for i, s in self._top(scores, self.top_k)]
-
-    def predict_with_bert(self, text: str) -> str:
-        self.model_manager.load()
-        probs = self._classifier_probs(self.preprocessor.prepare_query(text))
-        return self.model_manager.responses[int(np.argmax(probs))]
-
-    def predict(self, input_text: str) -> Prediction:
-        """The classifier gets the cleaned text it was trained on; the sentence model gets it as written."""
-        self.model_manager.load()
-        probs = self._classifier_probs(self.preprocessor.prepare_query(input_text))
-        scores = self._semantic_scores(self.preprocessor.strip_speaker(input_text))
-
-        classifier_top = self._top(probs, self.top_k)
-        semantic_top = self._top(scores, self.top_k)
-        chosen, method = agreement_rule(classifier_top[0][0], [idx for idx, _ in semantic_top])
-
-        return Prediction(
-            response=self.model_manager.responses[chosen],
-            method=method,
-            similarity=float(scores[chosen]),
-            classifier_confidence=float(classifier_top[0][1]),
-            classifier_top=classifier_top,
-            semantic_top=semantic_top,
-        )
 
     def get_response(self, input_text: str) -> str:
         return self.predict(input_text).response

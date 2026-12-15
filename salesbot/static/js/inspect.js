@@ -6,22 +6,21 @@ document.addEventListener('DOMContentLoaded', () => {
     const method = document.getElementById('inspect-method');
     const similarity = document.getElementById('inspect-similarity');
 
-    // The three outcomes of agreement_rule in salesbot/models.py
+    // The three methods in salesbot/models.py
     const OUTCOMES = {
-        agreement: 'Both methods picked this reply first',
-        classifier: "The classifier's choice, confirmed by search",
-        semantic: "Search overruled the classifier's choice",
+        agreement: 'BERT kept the closest reply',
+        reranked: 'BERT chose another reply from the shortlist',
+        semantic: 'The matcher alone chose this reply',
     };
 
-    const fillList = (id, items, chosen, asPercent) => {
+    const fillReplies = (id, items, chosen, asPercent) => {
         const list = document.getElementById(id);
         list.replaceChildren(...items.map(({ response, score }) => {
             const item = document.createElement('li');
             if (response === chosen) item.className = 'is-chosen';
-            const scoreText = asPercent ? `${Math.round(score * 100)}%` : score.toFixed(2);
             const scoreLabel = document.createElement('span');
             scoreLabel.className = 'score';
-            scoreLabel.textContent = scoreText;
+            scoreLabel.textContent = asPercent ? `${Math.round(score * 100)}%` : score.toFixed(2);
             item.append(response, ' ', scoreLabel);
             return item;
         }));
@@ -50,8 +49,8 @@ document.addEventListener('DOMContentLoaded', () => {
             method.textContent = OUTCOMES[data.method] || data.method;
             method.className = `method method--${data.method}`;
             similarity.textContent = `similarity ${data.similarity.toFixed(2)}`;
-            fillList('inspect-classifier', data.alternatives.classifier, data.response, true);
-            fillList('inspect-semantic', data.alternatives.semantic, data.response, false);
+            fillReplies('inspect-semantic', data.alternatives.semantic, data.response, false);
+            fillReplies('inspect-reranked', data.alternatives.reranked, data.response, true);
         } catch {
             reply.textContent = 'Could not reach the server. Check that it is running and try again.';
         }

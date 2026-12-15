@@ -1,20 +1,23 @@
-"""Prepare the data, fine-tune the classifier and build the semantic-search index.
+"""Prepare the data, fine-tune the matcher, then fine-tune BERT to re-rank the matcher's shortlist.
 
 Usage (from the repository root):
-    python scripts/train.py                              # bert-base-uncased, 6 epochs
-    python scripts/train.py --model-name distilbert-base-uncased --epochs 3   # faster on a laptop CPU
+    python scripts/train.py                                # about 75 minutes on a laptop CPU
+    python scripts/train.py --extra-pairs 0 --hard-negatives 1  # a quick run on the 500-pair sample alone
 
 Writes to artifacts/:
     splits/{train,val,test}.csv     the pairs in each split (split by conversation)
-    label_mapping.json              reply text -> class ID (every reply in all splits)
-    response_embeddings.npy         sentence embedding of every reply, row i = class ID i
-    sentence_model/                 the sentence-transformer used for semantic search
-    classifier/                     fine-tuned classifier, tokenizer, training_config.json
+    label_mapping.json              reply text -> reply ID (every reply in all splits)
+    response_embeddings.npy         matcher embedding of every reply, row i = reply ID i
+    sentence_model/                 the fine-tuned matcher
+    reranker/                       BERT fine-tuned to score how well a reply answers a message
+    reranker.json                   the shortlist size and the rule, chosen on validation, for combining the two
+    training_config.json            the settings and history of this run
 """
 
 from __future__ import annotations
 
 import argparse
+import copy
 import json
 import logging
 import math
@@ -24,6 +27,7 @@ import time
 from pathlib import Path
 
 import numpy as np
+import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -32,12 +36,13 @@ from salesbot.config import ModelConfig  # noqa: E402
 from salesbot.data import (  # noqa: E402
     DATASET_NAME,
     build_label_mapping,
-    load_pairs,
+    extra_training_pairs,
+    load_all_pairs,
     save_label_mapping,
     split_by_conversation,
 )
+from salesbot.evaluation import choose_rule, compare_rules, rule_label  # noqa: E402
 from salesbot.models import responses_from_mapping  # noqa: E402
-from salesbot.preprocessing import TextPreprocessor  # noqa: E402
 
 logger = logging.getLogger("train")
 
@@ -68,19 +73,35 @@ def _above_zero(text: str) -> float:
 def parse_args(argv=None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--model-name", default="bert-base-uncased", help="Hugging Face model or local folder")
-    parser.add_argument("--semantic-model", default="sentence-transformers/all-MiniLM-L6-v2")
+    parser.add_argument("--semantic-model", default="sentence-transformers/multi-qa-MiniLM-L6-cos-v1")
     parser.add_argument("--data-file", help="local CSV/JSON Lines copy of the dataset (columns '0'..'19')")
-    parser.add_argument("--n-pairs", type=_at_least(0), default=500, help="use the first N pairs; 0 = all")
-    parser.add_argument("--epochs", type=_at_least(1), default=6, help="fixed number of epochs; the last one is kept")
-    parser.add_argument("--batch-size", type=_at_least(1), default=8)
-    parser.add_argument("--learning-rate", type=_above_zero, default=5e-5)
-    parser.add_argument("--max-length", type=_at_least(1), default=ModelConfig().max_length)
+    parser.add_argument("--n-pairs", type=_at_least(0), default=500, help="pairs to split; 0 = all")
     parser.add_argument(
-        "--max-minutes",
-        type=_at_least(0, float),
-        default=0,
-        help="stop fine-tuning after the epoch that passes this many minutes (0 = no limit)",
+        "--extra-pairs",
+        type=_at_least(0),
+        default=5000,
+        help="more training pairs from conversations outside those splits (0 = none)",
     )
+    parser.add_argument("--depth", type=_at_least(2), default=10, help="how many replies the matcher shortlists")
+    parser.add_argument(
+        "--hard-negatives", type=_at_least(1), default=2, help="wrong replies close in meaning, per training message"
+    )
+    parser.add_argument(
+        "--random-negatives", type=_at_least(0), default=1, help="wrong replies picked at random, per training message"
+    )
+    parser.add_argument(
+        "--near-copy",
+        type=_above_zero,
+        default=0.9,
+        help="a wrong reply this similar to the right one (cosine) is a near-copy and is skipped",
+    )
+    parser.add_argument("--epochs", type=_at_least(1), default=1, help="BERT re-ranker epochs")
+    parser.add_argument("--batch-size", type=_at_least(1), default=16)
+    parser.add_argument("--learning-rate", type=_above_zero, default=2e-5)
+    parser.add_argument("--matcher-epochs", type=_at_least(0), default=3, help="0 = use the matcher as downloaded")
+    parser.add_argument("--matcher-batch-size", type=_at_least(2), default=32)
+    parser.add_argument("--matcher-learning-rate", type=_above_zero, default=2e-5)
+    parser.add_argument("--max-length", type=_at_least(8), default=ModelConfig().max_length)
     parser.add_argument(
         "--threads",
         type=_at_least(0),
@@ -101,149 +122,104 @@ def set_seed(seed: int) -> None:
     torch.manual_seed(seed)
 
 
-def build_semantic_index(responses, model_name: str, config: ModelConfig) -> None:
-    from sentence_transformers import SentenceTransformer
-
-    model = SentenceTransformer(model_name, device="cpu")
-    embeddings = model.encode(responses, batch_size=64, normalize_embeddings=True, show_progress_bar=False)
-    np.save(config.embeddings_path, np.asarray(embeddings, dtype=np.float32))
-    model.save(config.semantic_model_path)
-    logger.info("Saved %d reply embeddings and the sentence model", len(responses))
+def encode(model, texts) -> np.ndarray:
+    embeddings = model.encode(list(texts), batch_size=64, normalize_embeddings=True, show_progress_bar=False)
+    return np.asarray(embeddings, dtype=np.float32)
 
 
-def _batches(encodings, labels, batch_size: int, shuffle: bool, generator):
-    """Kept by hand rather than torch's DataLoader: DataLoader draws extra numbers from the generator,
-    which would change the shuffle order and so the trained model.
-    """
+def matcher_top1(model, questions, bank, gold) -> float:
+    similarity = encode(model, questions) @ encode(model, bank).T
+    return round(float(np.mean(similarity.argmax(1) == np.asarray(gold))), 4)
+
+
+def fine_tune_matcher(pairs: pd.DataFrame, val_df: pd.DataFrame, bank: list, mapping: dict, args) -> tuple:
+    """Each message is pulled towards its own reply and away from the other replies in its batch.
+    Returns the model with the best validation top-1 (the untrained model counts) and the history."""
     import torch
+    from sentence_transformers import SentenceTransformer, losses
 
-    order = torch.randperm(len(labels), generator=generator) if shuffle else torch.arange(len(labels))
-    for start in range(0, len(labels), batch_size):
-        idx = order[start : start + batch_size]
-        yield {k: v[idx] for k, v in encodings.items()}, labels[idx]
+    model = SentenceTransformer(args.semantic_model, device="cpu")
+    loss_fn = losses.MultipleNegativesRankingLoss(model)
+    optimizer = torch.optim.AdamW(model.parameters(), lr=args.matcher_learning_rate)
+    gold = [mapping[a] for a in val_df["answer"]]
+    rng = np.random.default_rng(args.seed)
 
-
-def evaluate_split(model, encodings, labels, batch_size: int, k: int = 5) -> dict:
-    import torch
-
-    if len(labels) == 0:
-        return {"rows": 0, "loss": None, "top1": None, f"top{k}": None}
+    best = matcher_top1(model, val_df["question"], bank, gold)
+    best_state, best_epoch = None, 0
+    history = [{"epoch": 0, "val_top1": best}]
+    for epoch in range(1, args.matcher_epochs + 1):
+        model.train()
+        order = rng.permutation(len(pairs))
+        for start in range(0, len(order), args.matcher_batch_size):
+            # A repeated reply in one batch would count as a wrong answer for its own message
+            rows = pairs.iloc[order[start : start + args.matcher_batch_size]].drop_duplicates("answer")
+            if len(rows) < 2:
+                continue
+            features = [model.tokenize(list(rows["question"])), model.tokenize(list(rows["answer"]))]
+            loss = loss_fn(features, None)
+            loss.backward()
+            optimizer.step()
+            optimizer.zero_grad()
+        score = matcher_top1(model, val_df["question"], bank, gold)
+        history.append({"epoch": epoch, "val_top1": score})
+        logger.info("matcher epoch %d: validation top-1 %.3f", epoch, score)
+        if score > best:
+            best, best_state, best_epoch = score, copy.deepcopy(model.state_dict()), epoch
+    if best_state is not None:
+        model.load_state_dict(best_state)
     model.eval()
-    total, top1, topk = 0.0, 0, 0
-    with torch.no_grad():
-        for batch, y in _batches(encodings, labels, batch_size, shuffle=False, generator=None):
-            logits = model(**batch).logits
-            total += torch.nn.functional.cross_entropy(logits, y, reduction="sum").item()
-            ranked = logits.topk(min(k, logits.shape[-1]), dim=-1).indices
-            top1 += (ranked[:, 0] == y).sum().item()
-            topk += (ranked == y.unsqueeze(-1)).any(-1).sum().item()
-    n = len(labels)
-    return {"rows": n, "loss": round(total / n, 4), "top1": round(top1 / n, 4), f"top{k}": round(topk / n, 4)}
+    return model, {"history": history, "best_epoch": best_epoch, "val_top1": best}
 
 
-def encode_pairs(tokenizer, frame, mapping, max_length: int):
-    import torch
-
-    texts = [TextPreprocessor.prepare_query(q) for q in frame["question"]]
-    encodings = tokenizer(texts, truncation=True, padding=True, max_length=max_length, return_tensors="pt")
-    encodings = {k: v for k, v in encodings.items() if k in ("input_ids", "attention_mask", "token_type_ids")}
-    labels = torch.tensor([mapping[a] for a in frame["answer"]], dtype=torch.long)
-    return encodings, labels
-
-
-def rows_with_training_labels(encodings, labels, train_labels):
-    import torch
-
-    known = set(train_labels.tolist())
-    seen = torch.tensor([label in known for label in labels.tolist()], dtype=torch.bool)
-    return {k: v[seen] for k, v in encodings.items()}, labels[seen]
-
-
-def train_one_epoch(model, batches, optimizer, scheduler) -> float:
-    import torch
-
-    model.train()
-    running = 0.0
-    for batch, y in batches:
-        loss = torch.nn.functional.cross_entropy(model(**batch).logits, y)
-        loss.backward()
-        torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
-        optimizer.step()
-        scheduler.step()
-        optimizer.zero_grad()
-        running += loss.item() * len(y)
-    return running
+def training_negatives(matcher, pairs: pd.DataFrame, args) -> list[list[str]]:
+    """Wrong replies for each message: some the matcher ranks high and some picked at random, so closeness alone
+    can't tell BERT which reply is right. Near-copies of the right reply are skipped; they are not really wrong.
+    Use the matcher before fine-tuning: after it, the right reply is nearly always first, so every close reply
+    in training would be a wrong one and BERT would learn that close means wrong."""
+    replies = list(dict.fromkeys(pairs["answer"]))
+    index = {reply: i for i, reply in enumerate(replies)}
+    reply_embeddings = encode(matcher, replies)
+    rng = np.random.default_rng(args.seed)
+    negatives = []
+    for start in range(0, len(pairs), 1000):
+        chunk = pairs.iloc[start : start + 1000]
+        similarity = encode(matcher, chunk["question"]) @ reply_embeddings.T
+        for row, answer in zip(similarity, chunk["answer"]):
+            right = index[answer]
+            near_copy = reply_embeddings @ reply_embeddings[right] > args.near_copy
+            near_copy[right] = True
+            hard = [i for i in np.argsort(-row)[: 2 * args.depth] if not near_copy[i]][: args.hard_negatives]
+            drawn = rng.choice(len(replies), size=min(len(replies), 4 * args.random_negatives + 4), replace=False)
+            random_ones = [i for i in drawn if not near_copy[i] and i not in hard][: args.random_negatives]
+            negatives.append([replies[i] for i in hard + random_ones])
+    return negatives
 
 
-def fine_tune(train_df, val_df, mapping, args, config: ModelConfig) -> dict:
-    import torch
-    from transformers import AutoModelForSequenceClassification, AutoTokenizer, get_linear_schedule_with_warmup
+def fine_tune_reranker(pairs: pd.DataFrame, negatives: list[list[str]], args) -> tuple:
+    from sentence_transformers import CrossEncoder, InputExample
+    from torch.utils.data import DataLoader
 
-    tokenizer = AutoTokenizer.from_pretrained(args.model_name)
-    # A new classification head with one output per reply (ignore any head the checkpoint already has)
-    model = AutoModelForSequenceClassification.from_pretrained(
-        args.model_name, num_labels=len(mapping), ignore_mismatched_sizes=True
-    )
+    examples = []
+    for question, answer, wrong in zip(pairs["question"], pairs["answer"], negatives):
+        examples.append(InputExample(texts=[question, answer], label=1.0))
+        examples.extend(InputExample(texts=[question, w], label=0.0) for w in wrong)
 
-    train_enc, train_y = encode_pairs(tokenizer, train_df, mapping, args.max_length)
-    val_enc, val_y = encode_pairs(tokenizer, val_df, mapping, args.max_length)
-
-    steps_per_epoch = math.ceil(len(train_y) / args.batch_size)
-    total_steps = steps_per_epoch * args.epochs
-    optimizer = torch.optim.AdamW(model.parameters(), lr=args.learning_rate, weight_decay=0.01)
-    # Warm up over 10% of the steps; a fixed step count can exceed a short run and keep the learning rate low
-    scheduler = get_linear_schedule_with_warmup(optimizer, int(0.1 * total_steps), total_steps)
-    generator = torch.Generator().manual_seed(args.seed)
-
-    # Almost every validation reply is missing from the training split, so validation loss
-    # cannot choose an epoch: train for a fixed number of epochs and keep the last one.
-    val_seen_enc, val_seen_y = rows_with_training_labels(val_enc, val_y, train_y)
-    logger.info("%d of %d validation replies also occur in training", len(val_seen_y), len(val_y))
-
-    history = []
-    stopped_by_time_limit = False
+    # A new one-output head on top of BERT, so the "weights newly initialized" warning is expected
+    reranker = CrossEncoder(args.model_name, num_labels=1, max_length=args.max_length, device="cpu")
+    loader = DataLoader(examples, shuffle=True, batch_size=args.batch_size)
+    steps = math.ceil(len(examples) / args.batch_size) * args.epochs
+    logger.info("Re-ranker: %d message-reply pairs, %d steps", len(examples), steps)
     started = time.time()
-    for epoch in range(1, args.epochs + 1):
-        batches = _batches(train_enc, train_y, args.batch_size, shuffle=True, generator=generator)
-        running = train_one_epoch(model, batches, optimizer, scheduler)
-        minutes = (time.time() - started) / 60
-        record = {
-            "epoch": epoch,
-            "train_loss": round(running / len(train_y), 4),
-            "train": evaluate_split(model, train_enc, train_y, args.batch_size),
-            "val_seen_replies": evaluate_split(model, val_seen_enc, val_seen_y, args.batch_size),
-            "minutes": round(minutes, 2),
-        }
-        history.append(record)
-        logger.info(
-            "epoch %d: train loss %.3f, train top-1 %.3f, val top-5 on seen replies %s (%.1f min)",
-            epoch,
-            record["train_loss"],
-            record["train"]["top1"],
-            record["val_seen_replies"]["top5"],
-            minutes,
-        )
-        if args.max_minutes and minutes >= args.max_minutes and epoch < args.epochs:
-            stopped_by_time_limit = True
-            logger.warning(
-                "Stopped after %d of %d epochs: --max-minutes %g reached after %.1f minutes. The learning-rate "
-                "schedule did not finish, so this classifier is not what a full run would give.",
-                epoch,
-                args.epochs,
-                args.max_minutes,
-                minutes,
-            )
-            break
-
-    Path(config.model_path).mkdir(parents=True, exist_ok=True)
-    model.save_pretrained(config.model_path)
-    tokenizer.save_pretrained(config.model_path)
-    return {
-        "history": history,
-        "epochs_run": len(history),
-        "stopped_by_time_limit": stopped_by_time_limit,
-        "minutes": round((time.time() - started) / 60, 2),
-    }
+    reranker.fit(
+        train_dataloader=loader,
+        epochs=args.epochs,
+        warmup_steps=int(0.1 * steps),
+        optimizer_params={"lr": args.learning_rate},
+        show_progress_bar=False,
+    )
+    minutes = round((time.time() - started) / 60, 2)
+    logger.info("Re-ranker trained in %.1f minutes", minutes)
+    return reranker, {"pairs": len(examples), "epochs": args.epochs, "minutes": minutes}
 
 
 def save_splits(splits_dir: Path, splits: dict) -> None:
@@ -253,25 +229,26 @@ def save_splits(splits_dir: Path, splits: dict) -> None:
         frame.to_csv(splits_dir / f"{name}.csv", index=False)
 
 
-def training_summary(args, pairs, splits: dict, mapping: dict, result: dict) -> dict:
-    return {
-        "version": __version__,
-        "model_name": args.model_name,
-        "semantic_model": args.semantic_model,
-        "dataset": args.data_file or DATASET_NAME,
-        "n_pairs": len(pairs),
-        "split_pairs": {name: len(frame) for name, frame in splits.items()},
-        "responses_in_bank": len(mapping),
-        "classes_seen_in_training": int(splits["train"]["answer"].nunique()),
-        "epochs_requested": args.epochs,
-        "epochs": result["epochs_run"],  # shown on the Performance page
-        "max_minutes": args.max_minutes,
-        "batch_size": args.batch_size,
-        "learning_rate": args.learning_rate,
-        "max_length": args.max_length,
-        "seed": args.seed,
-        **result,
-    }
+def score_messages(matcher, reranker, questions, responses: list, depth: int) -> list[tuple]:
+    """(similarity, shortlist, re-ranker scores) per message, as the app computes them."""
+    similarity = encode(matcher, questions) @ encode(matcher, responses).T
+    scored = []
+    for question, row in zip(questions, similarity):
+        shortlist = np.argsort(-row, kind="stable")[:depth]
+        pairs = [(question, responses[i]) for i in shortlist]
+        scores = np.asarray(reranker.predict(pairs, show_progress_bar=False), dtype=np.float32)
+        scored.append((row, shortlist, scores))
+    return scored
+
+
+def choose_rule_on_validation(matcher, reranker, val_df, responses, mapping, depth: int) -> tuple:
+    scored = score_messages(matcher, reranker, val_df["question"], responses, depth)
+    results = compare_rules(scored, [mapping[a] for a in val_df["answer"]])
+    for result in results:
+        logger.info("validation %-28s top-1 %.3f  MRR@10 %.3f", result["label"], result["top1"], result["mrr10"])
+    rule = choose_rule(results)
+    logger.info("The app will use: %s", rule_label(rule))
+    return rule, results
 
 
 def main(argv=None) -> None:
@@ -285,26 +262,55 @@ def main(argv=None) -> None:
 
     config = ModelConfig(artifacts_dir=args.artifacts_dir, max_length=args.max_length)
 
-    pairs = load_pairs(args.data_file, args.n_pairs or None)
-    train_df, val_df, test_df = split_by_conversation(pairs, seed=args.seed)
+    all_pairs = load_all_pairs(args.data_file)
+    sample = all_pairs.head(args.n_pairs).reset_index(drop=True) if args.n_pairs else all_pairs
+    train_df, val_df, test_df = split_by_conversation(sample, seed=args.seed)
     splits = {"train": train_df, "val": val_df, "test": test_df}
     save_splits(Path(args.artifacts_dir) / "splits", splits)
-    logger.info("Pairs: %d train, %d val, %d test", len(train_df), len(val_df), len(test_df))
+    extra = extra_training_pairs(all_pairs, sample, args.extra_pairs)
+    train_pairs = pd.concat([train_df, extra], ignore_index=True)
+    logger.info("Pairs: %d train (+%d extra), %d val, %d test", len(train_df), len(extra), len(val_df), len(test_df))
 
     mapping = build_label_mapping(list(train_df["answer"]) + list(val_df["answer"]) + list(test_df["answer"]))
     save_label_mapping(mapping, config.label_mapping_path)
     responses = responses_from_mapping(mapping)
 
-    build_semantic_index(responses, args.semantic_model, config)
+    from sentence_transformers import SentenceTransformer
 
-    result = fine_tune(train_df, val_df, mapping, args, config)
+    negatives = training_negatives(SentenceTransformer(args.semantic_model, device="cpu"), train_pairs, args)
+    matcher, matcher_summary = fine_tune_matcher(train_pairs, val_df, responses, mapping, args)
+    np.save(config.embeddings_path, encode(matcher, responses))
+    matcher.save(config.semantic_model_path)
 
-    training_config = training_summary(args, pairs, splits, mapping, result)
-    with open(Path(config.model_path) / "training_config.json", "w", encoding="utf-8") as file:
-        json.dump(training_config, file, indent=2)
-    if result["stopped_by_time_limit"]:
-        logger.warning("Training was cut short by --max-minutes; training_config.json records this.")
-    logger.info("Done after %d epochs. Next: python scripts/evaluate.py", result["epochs_run"])
+    reranker, reranker_summary = fine_tune_reranker(train_pairs, negatives, args)
+    reranker.save(config.reranker_path)
+
+    rule, validation = choose_rule_on_validation(matcher, reranker, val_df, responses, mapping, args.depth)
+    settings = {"rule": rule, "depth": args.depth, "max_length": args.max_length, "validation": validation}
+    Path(config.settings_path).write_text(json.dumps(settings, indent=1), encoding="utf-8")
+
+    training_config = {
+        "version": __version__,
+        "model_name": args.model_name,
+        "semantic_model": args.semantic_model,
+        "dataset": args.data_file or DATASET_NAME,
+        "n_pairs": len(sample),
+        "extra_pairs": len(extra),
+        "split_pairs": {name: len(frame) for name, frame in splits.items()},
+        "responses_in_bank": len(mapping),
+        "depth": args.depth,
+        "hard_negatives": args.hard_negatives,
+        "random_negatives": args.random_negatives,
+        "epochs": args.epochs,
+        "batch_size": args.batch_size,
+        "learning_rate": args.learning_rate,
+        "max_length": args.max_length,
+        "seed": args.seed,
+        "matcher": matcher_summary,
+        "reranker": reranker_summary,
+    }
+    (Path(args.artifacts_dir) / "training_config.json").write_text(json.dumps(training_config, indent=2))
+    logger.info("Done. Next: python scripts/evaluate.py")
 
 
 if __name__ == "__main__":

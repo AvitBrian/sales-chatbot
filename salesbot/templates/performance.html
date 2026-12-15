@@ -17,22 +17,19 @@ python scripts/evaluate.py</code></pre>
   </div>
   {% else %}
   {% set k = metrics.top_k %}
-  {% set seen = metrics.test_replies_seen_in_training %}
-  {% set exp = metrics.get('experiments', {}) %}
   <section class="report" aria-labelledby="results-title">
     <header class="report__head">
       <h2 id="results-title">Results on {{ metrics.test_messages }} held-out customer messages</h2>
       {% set training = metrics.get('training') or {} %}
-      {# Older training configs saved only epochs_run; without either key the epoch count is left out #}
-      {% set epochs = training.get('epochs') or training.get('epochs_run') %}
-      <p class="muted small">{{ metrics.responses_in_bank }} replies in the bank{% if training %}, classifier {{ training.get('model_name', '') }}{% if epochs %} trained for {{ epochs }} epoch{{ '' if epochs == 1 else 's' }}{% endif %}{% if training.get('stopped_by_time_limit') %} (cut short by the time limit; {{ training.get('epochs_requested') }} were planned){% endif %}{% endif %}. Each rate has a 95% interval because the test set is small.</p>
+      {% set epochs = training.get('epochs') %}
+      <p class="muted small">{{ metrics.responses_in_bank }} replies in the bank; the matcher shortlists {{ metrics.depth }}{% if training %} and the re-ranker, {{ training.get('model_name', '') }}{% if epochs %} trained for {{ epochs }} epoch{{ '' if epochs == 1 else 's' }}{% endif %}, orders them{% endif %}. Each rate has a 95% interval because the test set is small.</p>
     </header>
 
     <dl class="kpis">
-      <div><dt>Exact reply returned</dt><dd>{{ pct(metrics.combined.top1) }}</dd><span>{{ metrics.combined.top1.hits }} of {{ metrics.combined.top1.n }} messages, as the app answers</span></div>
-      <div><dt>Right reply in the top {{ k }}</dt><dd>{{ pct(metrics.semantic['top%d' % k]) }}</dd><span>semantic search's shortlist</span></div>
-      <div><dt>Word overlap</dt><dd>{{ '%.2f'|format(metrics.combined.token_f1) }}</dd><span>token F1 with the true reply, 0 to 1</span></div>
-      <div><dt>Test replies seen in training</dt><dd>{{ pct(seen) }}</dd><span>the most the classifier can ever get right</span></div>
+      <div><dt>Exact reply returned</dt><dd>{{ pct(metrics.app.top1) }}</dd><span>{{ metrics.app.top1.hits }} of {{ metrics.app.top1.n }} messages, as the app answers</span></div>
+      <div><dt>Right reply in the top {{ k }}</dt><dd>{{ pct(metrics.app['top%d' % k]) }}</dd><span>the app's shortlist</span></div>
+      <div><dt>Right reply on the shortlist</dt><dd>{{ pct(metrics.shortlist_recall) }}</dd><span>the most re-ranking could reach</span></div>
+      <div><dt>Word overlap</dt><dd>{{ '%.2f'|format(metrics.app.token_f1) }}</dd><span>token F1 with the true reply, 0 to 1</span></div>
     </dl>
 
     <div class="report__grid">
@@ -54,19 +51,17 @@ python scripts/evaluate.py</code></pre>
         <thead><tr><th scope="col">Method</th><th scope="col" class="num">Top-1</th><th scope="col" class="num">95% interval</th><th scope="col" class="num">Top-{{ k }}</th><th scope="col" class="num">Token F1</th></tr></thead>
         <tbody>
           {% set rows = [
-            ('Agreement rule (what the app returns)', metrics.combined, 'app'),
-            ('Classifier (fine-tuned BERT)', metrics.classifier, ''),
-            ('Semantic search over replies', metrics.semantic, ''),
-            ('Nearest question by meaning (experiment)', exp.get('semantic_question'), 'exp'),
+            ('Matcher + BERT re-ranker (what the app returns)', metrics.app, 'app'),
+            ('Matcher alone', metrics.matcher, ''),
             ('TF-IDF reply match (baseline)', metrics.baselines.tfidf_response, ''),
             ('TF-IDF nearest question (baseline)', metrics.baselines.tfidf_question, ''),
           ] %}
-          {% for label, block, kind in rows if block %}
+          {% for label, block, kind in rows %}
           <tr{% if kind == 'app' %} class="is-chosen"{% endif %}>
-            <th scope="row">{{ label }}{% if kind == 'exp' %} <span class="tag">new</span>{% endif %}</th>
+            <th scope="row">{{ label }}</th>
             <td class="num">{{ pct(block.top1) }}</td>
             <td class="num muted">{{ ci(block.top1) }}</td>
-            <td class="num">{{ pct(block['top%d' % k]) if ('top%d' % k) in block else '—' }}</td>
+            <td class="num">{{ pct(block['top%d' % k]) }}</td>
             <td class="num">{{ '%.2f'|format(block.token_f1) }}</td>
           </tr>
           {% endfor %}
@@ -77,37 +72,20 @@ python scripts/evaluate.py</code></pre>
     <div class="report__grid">
       <div class="panel">
         <h3>How the app chose its replies</h3>
-        {% set labels = {'agreement': 'Both methods agreed', 'classifier': 'Classifier, confirmed by search', 'semantic': 'Search overruled the classifier'} %}
+        {% set labels = {'agreement': 'BERT kept the closest reply', 'reranked': 'BERT chose another reply from the shortlist', 'semantic': 'Matcher alone'} %}
         <ul class="split">
-          {% for method, r in metrics.combined.answered_by.items() %}
+          {% for method, r in metrics.app.answered_by.items() %}
           <li><span class="split__label"><span class="method method--{{ method }}">{{ labels.get(method, method) }}</span></span><span class="split__bar"><span style="width: {{ '%.1f'|format(r.rate * 100) }}%"></span></span><span class="split__value">{{ pct(r) }}</span></li>
           {% endfor %}
         </ul>
-        <p class="hint">Search overrules the classifier when the classifier's pick is not among the {{ k }} closest replies by meaning.</p>
+        <p class="hint">The matcher shortlists the closest replies; BERT reads the message with each one and scores how well it answers.</p>
       </div>
-      {% if exp.get('combined_by_reply_seen') %}
-      <div class="panel">
-        <h3>Seen and unseen replies</h3>
-        <table>
-          <thead><tr><th scope="col">True reply</th><th scope="col" class="num">Messages</th><th scope="col" class="num">Exact reply returned</th></tr></thead>
-          <tbody>
-            {% for group, r in exp.combined_by_reply_seen.items() %}
-            <tr><th scope="row">{{ 'In the training data' if group == 'seen' else 'Never seen in training' }}</th><td class="num">{{ r.n }}</td><td class="num">{{ pct(r) if r.n else '—' }}</td></tr>
-            {% endfor %}
-          </tbody>
-        </table>
-        <p class="hint">Most replies are unique sentences, so many test replies never appear in training. The classifier can only predict replies it was trained on; semantic search can find any reply in the bank.</p>
-      </div>
-      {% endif %}
+      <figure class="panel panel--chart">
+        <h3>Ways of combining the two models</h3>
+        {{ charts.rules|safe }}
+        <figcaption>The app uses {{ metrics.rules.in_use|lower }}, chosen on the validation messages before the test messages were scored.</figcaption>
+      </figure>
     </div>
-
-    {% if charts.agreement_k %}
-    <figure class="panel panel--chart panel--narrow">
-      <h3>How many semantic matches the rule should check</h3>
-      {{ charts.agreement_k|safe }}
-      <figcaption>The rule trusts the classifier only when its pick is among this many closest replies. The app checks {{ k }}.</figcaption>
-    </figure>
-    {% endif %}
   </section>
   {% endif %}
 </div>

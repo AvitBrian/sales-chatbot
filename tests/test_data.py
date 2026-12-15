@@ -4,7 +4,13 @@ import json
 
 import pandas as pd
 
-from salesbot.data import build_label_mapping, conversations_to_pairs, load_pairs, split_by_conversation
+from salesbot.data import (
+    build_label_mapping,
+    conversations_to_pairs,
+    extra_training_pairs,
+    load_pairs,
+    split_by_conversation,
+)
 
 
 def _conversations(n=20):
@@ -47,3 +53,12 @@ def test_load_pairs_from_local_json_lines(tmp_path):
     path.write_text("\n".join(json.dumps(row) for row in _conversations(5)))
     pairs = load_pairs(str(path), n_pairs=3)
     assert len(pairs) == 3
+
+
+def test_extra_pairs_skip_conversations_in_the_sample():
+    pairs = conversations_to_pairs(_conversations(6))  # two pairs per conversation
+    sample = pairs.head(3)  # all of conversation 0 and the first pair of conversation 1
+    extra = extra_training_pairs(pairs, sample, limit=3)
+    assert 1 not in set(extra["conversation_id"])
+    assert list(extra["conversation_id"]) == [2, 2, 3]
+    assert extra_training_pairs(pairs, sample, limit=0).empty

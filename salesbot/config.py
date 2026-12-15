@@ -18,21 +18,23 @@ def _env_int(name: str, default: int) -> int:
 @dataclass
 class ModelConfig:
     artifacts_dir: str = "artifacts"
-    model_path: str = ""  # fine-tuned classifier and its tokenizer
-    semantic_model_path: str = ""
-    label_mapping_path: str = ""  # response text -> class ID
-    embeddings_path: str = ""  # one embedding per response, row i = class ID i
-    max_length: int = 64  # tokens; customer messages are short, so 512 only wasted time
+    reranker_path: str = ""  # BERT fine-tuned to score how well a reply answers a message, and its tokenizer
+    semantic_model_path: str = ""  # the fine-tuned matcher
+    label_mapping_path: str = ""  # reply text -> reply ID
+    embeddings_path: str = ""  # one matcher embedding per reply, row i = reply ID i
+    settings_path: str = ""  # how the app combines the two models, chosen on validation
+    max_length: int = 128  # tokens for a message and a reply together
     top_k: int = 5
     max_input_chars: int = 1000
     max_request_bytes: int = 16 * 1024
 
     def __post_init__(self) -> None:
         root = Path(self.artifacts_dir)
-        self.model_path = self.model_path or str(root / "classifier")
+        self.reranker_path = self.reranker_path or str(root / "reranker")
         self.semantic_model_path = self.semantic_model_path or str(root / "sentence_model")
         self.label_mapping_path = self.label_mapping_path or str(root / "label_mapping.json")
         self.embeddings_path = self.embeddings_path or str(root / "response_embeddings.npy")
+        self.settings_path = self.settings_path or str(root / "reranker.json")
 
     @classmethod
     def from_env(cls) -> ModelConfig:
@@ -47,10 +49,11 @@ class ModelConfig:
     def required_paths(self) -> dict:
         """The files the app needs, by a name that is safe to show to users."""
         return {
-            "classifier": self.model_path,
+            "re-ranker": self.reranker_path,
             "sentence model": self.semantic_model_path,
             "label mapping": self.label_mapping_path,
             "response embeddings": self.embeddings_path,
+            "re-ranker settings": self.settings_path,
         }
 
     def _missing(self) -> dict:

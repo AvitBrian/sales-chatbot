@@ -19,7 +19,8 @@ def test_api_predict(client):
     assert body["response"] == RESPONSES[0]
     assert body["method"] == "agreement"
     assert 0 <= body["similarity"] <= 1
-    assert body["alternatives"]["classifier"][0]["response"] == RESPONSES[0]
+    assert body["rerank_score"] == 0.9
+    assert [r["response"] for r in body["alternatives"]["reranked"]] == [RESPONSES[0], RESPONSES[2]]
     assert len(body["alternatives"]["semantic"]) == 2
 
 
@@ -77,7 +78,7 @@ def test_missing_models_give_503_with_reason(config):
 
 def test_unexpected_errors_do_not_leak_details(config):
     class Broken(FakePredictor):
-        def _classifier_probs(self, text):
+        def _rerank_scores(self, message, ids):
             raise RuntimeError("secret internal detail")
 
     client = create_app(config=config, predictor=Broken(FakeModelManager(config))).test_client()
@@ -111,16 +112,18 @@ def _metrics_file(config, training=None):
         "top_k": 2,
         "test_messages": 5,
         "responses_in_bank": 4,
-        "test_replies_seen_in_training": rate,
-        "classifier": block,
-        "semantic": block,
-        "combined": {"top1": rate, "token_f1": 0.5, "answered_by": {"agreement": rate}},
-        "baselines": {"tfidf_response": block, "tfidf_question": block},
-        "experiments": {
-            "semantic_question": block,
-            "combined_by_reply_seen": {"seen": rate},
-            "agreement_k": {"1": rate},
+        "depth": 10,
+        "app": {**block, "answered_by": {"agreement": rate, "reranked": rate}},
+        "matcher": block,
+        "shortlist_recall": rate,
+        "rules": {
+            "in_use": "BERT re-ranks the shortlist",
+            "options": {
+                "Matcher alone": {"val_top1": 0.3, "test_top1": rate},
+                "BERT re-ranks the shortlist": {"val_top1": 0.4, "test_top1": rate},
+            },
         },
+        "baselines": {"tfidf_response": block, "tfidf_question": block},
     }
     if training is not None:
         metrics["training"] = training
@@ -132,32 +135,30 @@ def test_performance_page_shows_results(client, config):
     _metrics_file(config)
     page = client.get("/performance").data
     assert b"Results on 5 held-out customer messages" in page and b"<svg" in page
-    assert b"Nearest question by meaning" in page
+    assert b"the matcher shortlists 10" in page
+    assert b"BERT re-ranks the shortlist (in use)" in page
 
 
 def test_performance_page_shows_epochs(client, config):
-    _metrics_file(config, training={"model_name": "tiny-bert", "epochs_requested": 6, "epochs": 6})
-    assert b"classifier tiny-bert trained for 6 epochs." in client.get("/performance").data
-
-
-def test_performance_page_reads_epochs_run_from_older_configs(client, config):
-    _metrics_file(config, training={"model_name": "tiny-bert", "epochs_requested": 6, "epochs_run": 1})
-    assert b"classifier tiny-bert trained for 1 epoch." in client.get("/performance").data
+    _metrics_file(config, training={"model_name": "tiny-bert", "epochs": 2})
+    assert b"the re-ranker, tiny-bert trained for 2 epochs, orders them." in client.get("/performance").data
 
 
 def test_performance_page_leaves_out_unknown_epochs(client, config):
     _metrics_file(config, training={"model_name": "tiny-bert"})
     page = client.get("/performance").data
-    assert b"classifier tiny-bert." in page
+    assert b"the re-ranker, tiny-bert, orders them." in page
     assert b"trained for" not in page
 
 
-def test_performance_page_says_when_training_was_cut_short(client, config):
-    training = {"model_name": "tiny-bert", "epochs_requested": 6, "epochs": 2, "stopped_by_time_limit": True}
-    _metrics_file(config, training=training)
-    page = client.get("/performance").data
-    assert b"trained for 2 epochs (cut short by the time limit; 6 were planned)" in page
+def test_performance_page_ignores_results_from_older_versions(client, config):
+    import json
+    from pathlib import Path
+
+    Path(config.artifacts_dir).mkdir(parents=True)
+    Path(config.artifacts_dir, "metrics.json").write_text(json.dumps({"top_k": 5, "combined": {}}))
+    assert b"No results yet" in client.get("/performance").data
 
 
 def test_about_page(client):
-    assert b"Agreement rule" in client.get("/about").data
+    assert b"Re-rank" in client.get("/about").data

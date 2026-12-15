@@ -229,7 +229,7 @@ main.chat { padding: 24px 16px 0; min-height: calc(100vh - 60px); display: flex;
 
 .method { display: inline-block; font-size: 12px; font-weight: 600; padding: 2px 10px; border-radius: 999px; background: var(--raised); }
 .method--agreement { color: var(--agree); }
-.method--classifier { color: var(--confirm); }
+.method--reranked { color: var(--confirm); }
 .method--semantic { color: var(--overrule); }
 
 .prose h2 { margin-top: 32px; }

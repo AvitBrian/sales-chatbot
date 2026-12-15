@@ -7,7 +7,7 @@ from pathlib import Path
 from flask import Blueprint, current_app, jsonify, render_template, request
 
 from . import __version__
-from .charts import agreement_k_chart, hit_rate_chart, token_f1_chart
+from .charts import hit_rate_chart, rule_chart, token_f1_chart
 from .models import ModelNotReady
 from .schema import validate_message
 
@@ -50,9 +50,11 @@ def _answer(message: str):
         return None, (jsonify({"error": "Something went wrong while answering. Check the server log."}), 500)
 
 
-def _ranked(top: list[tuple[int, float]]) -> list[dict]:
+def _replies(top: list[tuple[int, float]]) -> list[dict]:
     responses = _predictor().model_manager.responses
     return [{"response": responses[i], "score": round(score, 4)} for i, score in top[:ALTERNATIVES_SHOWN]]
+
+
 
 
 def _metrics() -> dict | None:
@@ -73,10 +75,14 @@ def home():
 def performance():
     metrics = _metrics()
     charts = {}
-    if metrics:
-        charts = {"hit_rate": hit_rate_chart(metrics), "token_f1": token_f1_chart(metrics)}
-        if "experiments" in metrics:
-            charts["agreement_k"] = agreement_k_chart(metrics)
+    if metrics and "app" in metrics:
+        charts = {
+            "hit_rate": hit_rate_chart(metrics),
+            "token_f1": token_f1_chart(metrics),
+            "rules": rule_chart(metrics),
+        }
+    else:
+        metrics = None  # none yet, or written by an older version; evaluate.py writes the current format
     return render_template("performance.html", metrics=metrics, charts=charts, version=__version__)
 
 
@@ -85,7 +91,6 @@ def about():
     return render_template(
         "about.html",
         version=__version__,
-        top_k=current_app.extensions["salesbot.config"].top_k,
         max_chars=_max_chars(),
     )
 
@@ -110,10 +115,10 @@ def api_predict():
             "response": prediction.response,
             "method": prediction.method,
             "similarity": round(prediction.similarity, 4),
-            "classifier_confidence": round(prediction.classifier_confidence, 4),
+            "rerank_score": round(prediction.rerank_score, 4),
             "alternatives": {
-                "classifier": _ranked(prediction.classifier_top),
-                "semantic": _ranked(prediction.semantic_top),
+                "reranked": _replies(prediction.reranked),
+                "semantic": _replies(prediction.semantic_top),
             },
         }
     )

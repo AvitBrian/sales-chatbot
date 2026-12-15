@@ -3,19 +3,20 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from salesbot.charts import hit_rate_chart, token_f1_chart
+from salesbot.charts import hit_rate_chart, rule_chart, token_f1_chart
 from salesbot.evaluation import (
-    agreement_sweep,
-    combined_metrics,
+    RULE_OPTIONS,
+    choose_rule,
+    compare_rules,
+    mean_reciprocal_rank,
     ranking_metrics,
-    semantic_question_rankings,
+    rule_label,
     tfidf_question_rankings,
     tfidf_response_rankings,
     token_f1,
     topk_hits,
     wilson_interval,
 )
-from salesbot.models import Prediction
 
 
 def test_topk_hits():
@@ -42,58 +43,61 @@ def test_tfidf_baselines():
     assert rankings == [[1, 0]]
 
 
-def _prediction(method, cls, sem):
-    return Prediction(
-        response="",
-        method=method,
-        similarity=0.5,
-        classifier_confidence=0.5,
-        classifier_top=[(cls, 0.5)],
-        semantic_top=[(s, 0.5) for s in sem],
-    )
+def test_mean_reciprocal_rank():
+    assert mean_reciprocal_rank([[3, 1], [1, 3], [5, 6]], [1, 1, 1]) == pytest.approx((0.5 + 1 + 0) / 3, abs=1e-4)
 
 
-def test_combined_metrics():
-    responses = ["a", "b", "c"]
-    preds = [_prediction("agreement", 0, [0, 1]), _prediction("semantic", 2, [1, 0])]
-    result = combined_metrics(preds, [0, 0], responses, k=2)
-    assert result["combined"]["top1"]["rate"] == 0.5
-    assert result["agreement"]["classifier_pick_in_semantic_top2"]["rate"] == 0.5
-    assert result["agreement"]["same_top1"]["hits"] == 1
+def test_compare_rules_scores_every_option():
+    message = (np.array([0.9, 0.5, 0.6, 0.0]), np.array([0, 2, 1]), np.array([0.1, 0.9, 0.2]))
+    results = compare_rules([message, message], [2, 2])
+    by_label = {r["label"]: r for r in results}
+    assert len(results) == len(RULE_OPTIONS)
+    assert by_label["Matcher alone"]["top1"] == 0.0
+    assert by_label["BERT re-ranks the shortlist"]["top1"] == 1.0
+    assert choose_rule(results)["name"] in {"rerank", "blend"}
+
+
+def test_choose_rule_prefers_bert_only_on_a_full_tie():
+    tie = [
+        {"rule": {"name": "matcher"}, "top1": 0.5, "mrr10": 0.6},
+        {"rule": {"name": "rerank"}, "top1": 0.5, "mrr10": 0.6},
+    ]
+    assert choose_rule(tie)["name"] == "rerank"
+    tie[0]["mrr10"] = 0.7
+    assert choose_rule(tie)["name"] == "matcher"
+
+
+def test_rule_labels():
+    assert [rule_label(r) for r in RULE_OPTIONS[:3]] == [
+        "Matcher alone",
+        "BERT re-ranks the shortlist",
+        "Blend, weight 0.1",
+    ]
+
+
+def _metrics_for_charts():
+    block = ranking_metrics([[0, 1], [1, 0]], [0, 0], ["a b", "c d"], k=2)
+    rate = block["top1"]
+    return {
+        "top_k": 2,
+        "app": block,
+        "matcher": block,
+        "baselines": {"tfidf_response": block, "tfidf_question": block},
+        "rules": {
+            "in_use": "Matcher alone",
+            "options": {"Matcher alone": {"test_top1": rate}, "BERT re-ranks the shortlist": {"test_top1": rate}},
+        },
+    }
 
 
 def test_charts_render_svg():
-    block = ranking_metrics([[0, 1], [1, 0]], [0, 0], ["a b", "c d"], k=2)
-    metrics = {
-        "top_k": 2,
-        "classifier": block,
-        "semantic": block,
-        "combined": {"top1": block["top1"], "token_f1": 0.5},
-        "baselines": {"tfidf_response": block, "tfidf_question": block},
-    }
-    for svg in (hit_rate_chart(metrics), token_f1_chart(metrics)):
+    metrics = _metrics_for_charts()
+    for svg in (hit_rate_chart(metrics), token_f1_chart(metrics), rule_chart(metrics)):
         assert svg.startswith("<svg") and svg.endswith("</svg>")
+    assert "Matcher alone (in use)" in rule_chart(metrics)
 
 
-def test_agreement_sweep_replays_the_rule():
-    preds = [_prediction("classifier", 2, [1, 0, 2]), _prediction("agreement", 0, [0, 1, 2])]
-    sweep = agreement_sweep(preds, [2, 0], [1, 3])
-    assert sweep["1"]["hits"] == 1 and sweep["3"]["hits"] == 2
-
-
-def test_semantic_question_rankings_use_the_encoder():
-    vectors = {"need a laptop": [1, 0], "cannot sleep": [0, 1], "laptop please": [1, 0]}
-    rankings = semantic_question_rankings(
-        lambda texts: np.array([vectors[t] for t in texts], dtype=float),
-        ["need a laptop", "cannot sleep"],
-        [5, 7],
-        ["laptop please"],
-        k=2,
-    )
-    assert rankings == [[5, 7]]
-
-
-def test_evaluate_script_reports_experiments(config):
+def test_evaluate_script_scores_the_app_and_its_parts(config):
     import importlib.util
     from pathlib import Path
 
@@ -106,13 +110,12 @@ def test_evaluate_script_reports_experiments(config):
     script = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(script)
 
-    manager = FakeModelManager(config)
-    manager.semantic_model = type(
-        "Encoder", (), {"encode": lambda self, texts, **_: np.eye(4)[[len(t) % 4 for t in texts]]}
-    )()
     train = pd.DataFrame({"question": ["a laptop", "sleep"], "answer": RESPONSES[:2]})
     test = pd.DataFrame({"question": ["the laptop", "rest"], "answer": [RESPONSES[0], RESPONSES[3]]})
-    metrics, rows = script.evaluate(FakePredictor(manager), train, test, k=2)
-    assert set(metrics["experiments"]) == {"semantic_question", "combined_by_reply_seen", "agreement_k"}
-    assert metrics["experiments"]["combined_by_reply_seen"]["seen"]["n"] == 1
+    validation = [{"label": "BERT re-ranks the shortlist", "top1": 0.5}]
+    metrics, rows = script.evaluate(FakePredictor(FakeModelManager(config)), train, test, k=2, validation=validation)
+    assert metrics["app"]["top1"]["hits"] == 1 and metrics["matcher"]["top1"]["hits"] == 1
+    assert metrics["rules"]["in_use"] == "BERT re-ranks the shortlist"
+    assert metrics["rules"]["options"]["BERT re-ranks the shortlist"]["val_top1"] == 0.5
+    assert metrics["shortlist_recall"]["hits"] == 1  # reply 3 is not on the shortlist of 3
     assert list(rows["exact_match"]) == [True, False]

@@ -92,52 +92,40 @@ def _top1_and_topk(block: dict, k: int) -> list[float | None]:
     return [_rate_or_none(block, "top1"), _rate_or_none(block, f"top{k}")]
 
 
+def _methods(metrics: dict) -> list[tuple[str, dict]]:
+    return [
+        ("App (matcher + BERT re-ranker)", metrics["app"]),
+        ("Matcher alone", metrics["matcher"]),
+        ("TF-IDF reply match", metrics["baselines"]["tfidf_response"]),
+        ("TF-IDF nearest question", metrics["baselines"]["tfidf_question"]),
+    ]
+
+
 def hit_rate_chart(metrics: dict) -> str:
     k = metrics["top_k"]
-    baselines = metrics["baselines"]
-    rows = [
-        ("Classifier", _top1_and_topk(metrics["classifier"], k)),
-        ("Semantic search", _top1_and_topk(metrics["semantic"], k)),
-        # The app returns one reply per message, so the rule has no top-k
-        ("Agreement rule (app)", [_rate_or_none(metrics["combined"], "top1"), None]),
-        ("TF-IDF reply match", _top1_and_topk(baselines["tfidf_response"], k)),
-        ("TF-IDF nearest question", _top1_and_topk(baselines["tfidf_question"], k)),
-    ]
-    experiments = metrics.get("experiments", {})
-    if "semantic_question" in experiments:
-        rows.insert(3, ("Nearest question (meaning)", _top1_and_topk(experiments["semantic_question"], k)))
+    rows = [(label, _top1_and_topk(block, k)) for label, block in _methods(metrics)]
     return bar_chart(rows, ["Top-1", f"Top-{k}"], "Exact reply found, held-out test messages", "Share of test messages")
 
 
-def agreement_k_chart(metrics: dict) -> str:
-    sweep = metrics.get("experiments", {}).get("agreement_k", {})
+def rule_chart(metrics: dict) -> str:
+    rules = metrics["rules"]
     rows = []
-    for k, result in sweep.items():
-        label = f"Top {k}"
-        if int(k) == metrics["top_k"]:
-            label += " (in use)"
-        rows.append((label, [result["rate"]]))
+    for label, result in rules["options"].items():
+        name = f"{label} (in use)" if label == rules["in_use"] else label
+        rows.append((name, [result["test_top1"]["rate"]]))
     # Fit the axis to the largest rate with room for its label; the 5% floor avoids a zero-width axis
-    largest_rate = max([result["rate"] for result in sweep.values()] + [0.05])
+    largest_rate = max([row[1][0] for row in rows] + [0.05])
     return bar_chart(
         rows,
         ["Exact reply"],
-        "Semantic matches the rule checks",
+        "Ways of combining the matcher and BERT",
         "Share of test messages",
         max_value=min(1.0, largest_rate * 1.25),
     )
 
 
 def token_f1_chart(metrics: dict) -> str:
-    rows = [
-        ("Classifier", [metrics["classifier"]["token_f1"]]),
-        ("Semantic search", [metrics["semantic"]["token_f1"]]),
-        ("Agreement rule (app)", [metrics["combined"]["token_f1"]]),
-        ("TF-IDF reply match", [metrics["baselines"]["tfidf_response"]["token_f1"]]),
-        ("TF-IDF nearest question", [metrics["baselines"]["tfidf_question"]["token_f1"]]),
-    ]
-    if "semantic_question" in metrics.get("experiments", {}):
-        rows.insert(3, ("Nearest question (meaning)", [metrics["experiments"]["semantic_question"]["token_f1"]]))
+    rows = [(label, [block["token_f1"]]) for label, block in _methods(metrics)]
     return bar_chart(
         rows,
         ["Token F1"],

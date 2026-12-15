@@ -26,7 +26,7 @@ def _load_script(name: str):
 
 def _tiny_models(folder: Path, words: set) -> tuple:
     from sentence_transformers import SentenceTransformer, models
-    from transformers import BertConfig, BertForSequenceClassification, BertModel, BertTokenizerFast
+    from transformers import BertConfig, BertModel, BertTokenizerFast
 
     folder.mkdir(parents=True)
     vocab = folder / "vocab.txt"
@@ -40,15 +40,13 @@ def _tiny_models(folder: Path, words: set) -> tuple:
         intermediate_size=32,
         max_position_embeddings=64,
     )
-    BertForSequenceClassification(config).save_pretrained(folder / "bert")
-    tokenizer.save_pretrained(folder / "bert")
     BertModel(config).save_pretrained(folder / "base")
     tokenizer.save_pretrained(folder / "base")
     st = SentenceTransformer(
         modules=[models.Transformer(str(folder / "base"), max_seq_length=64), models.Pooling(16, "mean")], device="cpu"
     )
     st.save(str(folder / "st"))
-    return folder / "bert", folder / "st"
+    return folder / "base", folder / "st"
 
 
 def _data_and_models(tmp_path: Path) -> tuple:
@@ -82,7 +80,21 @@ def test_train_evaluate_and_serve(tmp_path, monkeypatch):
             "--data-file",
             str(data),
             "--n-pairs",
-            "0",
+            "48",
+            "--extra-pairs",
+            "12",
+            "--depth",
+            "4",
+            "--hard-negatives",
+            "1",
+            "--random-negatives",
+            "1",
+            "--near-copy",
+            "1.5",  # the untrained tiny matcher finds every reply alike
+            "--max-length",
+            "64",
+            "--matcher-epochs",
+            "1",
             "--epochs",
             "1",
             "--artifacts-dir",
@@ -94,47 +106,21 @@ def test_train_evaluate_and_serve(tmp_path, monkeypatch):
     _load_script("evaluate").main(["--artifacts-dir", str(artifacts), "--figures-dir", str(figures)])
 
     metrics = json.loads((artifacts / "metrics.json").read_text())
-    assert metrics["responses_in_bank"] == 72
+    training = metrics["training"]
+    assert metrics["responses_in_bank"] == 48 and metrics["depth"] == 4
     assert metrics["test_messages"] > 0
-    assert (figures / "hit_rate.svg").exists() and (artifacts / "test_predictions.csv").exists()
-    assert metrics["training"]["epochs"] == 1
-    assert metrics["training"]["stopped_by_time_limit"] is False
+    assert (figures / "rules.svg").exists() and (artifacts / "test_predictions.csv").exists()
+    assert training["epochs"] == 1 and training["extra_pairs"] == 12
+    # One right and up to two wrong message-reply pairs per training message
+    messages = training["split_pairs"]["train"] + 12
+    assert messages < training["reranker"]["pairs"] <= 3 * messages
+    assert metrics["rules"]["in_use"] in metrics["rules"]["options"]
 
     from salesbot.config import ModelConfig
     from salesbot.models import ModelManager, ResponsePredictor
 
     predictor = ResponsePredictor(ModelManager(ModelConfig(artifacts_dir=str(artifacts))))
     prediction = predictor.predict("Customer: do you have a laptop?")
-    assert prediction.method in {"agreement", "classifier", "semantic"}
+    assert prediction.method in {"agreement", "reranked", "semantic"}
     assert prediction.response in predictor.model_manager.responses
     assert -1.0 <= prediction.similarity <= 1.0
-
-
-def test_time_limit_is_recorded(tmp_path, monkeypatch):
-    monkeypatch.setenv("HF_HUB_OFFLINE", "1")
-    data, bert, st = _data_and_models(tmp_path)
-    artifacts = tmp_path / "artifacts"
-    sys.path.insert(0, str(ROOT))
-    # Any epoch takes longer than 0.000001 minutes, so training stops after the first of three
-    _load_script("train").main(
-        [
-            "--model-name",
-            str(bert),
-            "--semantic-model",
-            str(st),
-            "--data-file",
-            str(data),
-            "--n-pairs",
-            "0",
-            "--epochs",
-            "3",
-            "--max-minutes",
-            "0.000001",
-            "--artifacts-dir",
-            str(artifacts),
-        ]
-    )
-    training = json.loads((artifacts / "classifier" / "training_config.json").read_text())
-    assert training["stopped_by_time_limit"] is True
-    assert (training["epochs"], training["epochs_run"], training["epochs_requested"]) == (1, 1, 3)
-    assert training["max_minutes"] == 0.000001

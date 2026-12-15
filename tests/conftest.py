@@ -16,9 +16,10 @@ RESPONSES = [
 
 
 class FakeModelManager(ModelManager):
-    def __init__(self, config: ModelConfig, fail: str = ""):
+    def __init__(self, config: ModelConfig, fail: str = "", rule=None):
         super().__init__(config)
         self.fail = fail
+        self.rule_to_use = rule or {"name": "rerank"}
         self.load_calls = 0
 
     def _load_all(self) -> None:
@@ -30,20 +31,22 @@ class FakeModelManager(ModelManager):
         self.label_mapping = {text: i for i, text in enumerate(RESPONSES)}
         self.responses = list(RESPONSES)
         self.response_embeddings = np.eye(len(RESPONSES), dtype=np.float32)
+        self.rule = dict(self.rule_to_use)
+        self.depth = 3
 
 
 class FakePredictor(ResponsePredictor):
-    """Fixed classifier probabilities and semantic scores, so every branch of the rule can be tested."""
+    """Fixed similarities and re-ranker scores (one per reply), so every branch of the rule can be tested."""
 
-    def __init__(self, manager, probs=(0.7, 0.1, 0.1, 0.1), scores=(0.8, 0.2, 0.1, 0.0)):
+    def __init__(self, manager, scores=(0.8, 0.2, 0.1, 0.0), rerank=(0.9, 0.1, 0.2, 0.3)):
         super().__init__(manager)
-        self.probs = np.array(probs, dtype=np.float32)
         self.scores = np.array(scores, dtype=np.float32)
+        self.rerank = np.array(rerank, dtype=np.float32)
         self.queries = []
 
-    def _classifier_probs(self, text):
-        self.queries.append(text)
-        return self.probs
+    def _rerank_scores(self, message, ids):
+        self.queries.append(message)
+        return self.rerank[ids]
 
     def _semantic_scores(self, query):
         return self.scores

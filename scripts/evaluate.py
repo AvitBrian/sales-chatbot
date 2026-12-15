@@ -12,6 +12,7 @@ import argparse
 import json
 import logging
 import sys
+from collections import Counter
 from pathlib import Path
 
 import pandas as pd
@@ -20,23 +21,18 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from salesbot import __version__, configure_logging  # noqa: E402
-from salesbot.charts import agreement_k_chart, hit_rate_chart, token_f1_chart  # noqa: E402
+from salesbot.charts import hit_rate_chart, rule_chart, token_f1_chart  # noqa: E402
 from salesbot.config import ModelConfig  # noqa: E402
 from salesbot.evaluation import (  # noqa: E402
-    agreement_sweep,
-    combined_metrics,
+    compare_rules,
     ranking_metrics,
     rate,
-    rate_by_group,
-    semantic_question_rankings,
-    served_picks,
+    rule_label,
+    rule_rankings,
     tfidf_question_rankings,
     tfidf_response_rankings,
 )
-from salesbot.models import ModelManager, ResponsePredictor  # noqa: E402
-from salesbot.preprocessing import TextPreprocessor  # noqa: E402
-
-SWEEP = range(1, 11)  # the predictor ranks 10 replies per method so the rule can be replayed for every k
+from salesbot.models import RULE_MATCHER, ModelManager, ResponsePredictor  # noqa: E402
 
 logger = logging.getLogger("evaluate")
 
@@ -56,76 +52,68 @@ def parse_args(argv=None) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
-def _ids(ranked: list[tuple[int, float]]) -> list[int]:
-    return [idx for idx, _ in ranked]
+def _rule_table(test_results: list[dict], validation: list[dict], in_use: dict, n: int) -> dict:
+    val_top1 = {r["label"]: r["top1"] for r in validation}
+    return {
+        "in_use": rule_label(in_use),
+        "options": {
+            r["label"]: {"val_top1": val_top1.get(r["label"]), "test_top1": rate(round(r["top1"] * n), n)}
+            for r in test_results
+        },
+    }
 
 
-def evaluate(predictor: ResponsePredictor, train_df: pd.DataFrame, test_df: pd.DataFrame, k: int):
-    """Score every method on the test messages. Returns (metrics, per-message rows)."""
+def evaluate(predictor: ResponsePredictor, train_df: pd.DataFrame, test_df: pd.DataFrame, k: int, validation=()):
+    """Score the app, the matcher alone and the baselines on the test messages. Returns (metrics, rows)."""
     manager = predictor.model_manager
     manager.load()
     responses = manager.responses
     mapping = manager.label_mapping
     gold = [mapping[a] for a in test_df["answer"]]
     questions = list(test_df["question"])
-    train_questions = list(train_df["question"])
     train_ids = [mapping[a] for a in train_df["answer"]]
+    train_questions = list(train_df["question"])
 
+    scored = [predictor.score(q) for q in questions]
+    app_rankings = rule_rankings(scored, manager.rule, k)
+    matcher_rankings = rule_rankings(scored, {"name": RULE_MATCHER}, k)
     predictions = [predictor.predict(q) for q in questions]
-    classifier_rankings = [_ids(p.classifier_top) for p in predictions]
-    semantic_rankings = [_ids(p.semantic_top) for p in predictions]
-    tfidf_response = tfidf_response_rankings(questions, responses, k)
-    tfidf_question = tfidf_question_rankings(train_questions, train_ids, questions, k)
+    in_shortlist = [g in set(map(int, shortlist)) for g, (_, shortlist, _) in zip(gold, scored)]
 
-    def encode(texts):
-        texts = [TextPreprocessor.strip_speaker(t) for t in texts]
-        return manager.semantic_model.encode(texts, normalize_embeddings=True)
-
-    semantic_question = semantic_question_rankings(encode, train_questions, train_ids, questions, k)
-
-    seen = set(train_df["answer"])
-    seen_groups = ["seen" if a in seen else "unseen" for a in test_df["answer"]]
-    picks = served_picks(predictions, k)
-    served_hits = [chosen == true_id for (chosen, _), true_id in zip(picks, gold)]
     n = len(gold)
+    methods = Counter(p.method for p in predictions)
     metrics = {
         "version": __version__,
         "top_k": k,
         "test_messages": n,
         "responses_in_bank": len(responses),
-        "test_replies_seen_in_training": rate(sum(1 for a in test_df["answer"] if a in seen), n),
-        "classifier": ranking_metrics(classifier_rankings, gold, responses, k),
-        "semantic": ranking_metrics(semantic_rankings, gold, responses, k),
-        **combined_metrics(predictions, gold, responses, k),
-        "baselines": {
-            "tfidf_response": ranking_metrics(tfidf_response, gold, responses, k),
-            "tfidf_question": ranking_metrics(tfidf_question, gold, responses, k),
+        "depth": manager.depth,
+        "app": {
+            **ranking_metrics(app_rankings, gold, responses, k),
+            "answered_by": {m: rate(c, n) for m, c in sorted(methods.items())},
         },
-        "experiments": {
-            "semantic_question": ranking_metrics(semantic_question, gold, responses, k),
-            "combined_by_reply_seen": rate_by_group(served_hits, seen_groups),
-            "agreement_k": agreement_sweep(predictions, gold, list(SWEEP)),
+        "matcher": ranking_metrics(matcher_rankings, gold, responses, k),
+        "shortlist_recall": rate(sum(in_shortlist), n),
+        "rules": _rule_table(compare_rules(scored, gold), list(validation), manager.rule, n),
+        "baselines": {
+            "tfidf_response": ranking_metrics(tfidf_response_rankings(questions, responses, k), gold, responses, k),
+            "tfidf_question": ranking_metrics(
+                tfidf_question_rankings(train_questions, train_ids, questions, k), gold, responses, k
+            ),
         },
     }
-
-    # Similarity of the returned reply; it is always among the semantic matches the predictor ranked
-    similarities = []
-    for prediction, (chosen, _) in zip(predictions, picks):
-        similarities.append(round(dict(prediction.semantic_top)[chosen], 4))
 
     rows = pd.DataFrame(
         {
             "question": questions,
             "true_reply": [responses[g] for g in gold],
-            "returned_reply": [responses[chosen] for chosen, _ in picks],
-            "method": [method for _, method in picks],
-            "similarity": similarities,
-            "classifier_reply": [responses[r[0]] for r in classifier_rankings],
-            "classifier_confidence": [round(p.classifier_confidence, 4) for p in predictions],
-            "semantic_reply": [responses[r[0]] for r in semantic_rankings],
-            "nearest_question_reply": [responses[r[0]] for r in semantic_question],
-            "true_reply_in_training": [g == "seen" for g in seen_groups],
-            "exact_match": served_hits,
+            "returned_reply": [p.response for p in predictions],
+            "method": [p.method for p in predictions],
+            "similarity": [round(p.similarity, 4) for p in predictions],
+            "rerank_score": [round(p.rerank_score, 4) for p in predictions],
+            "matcher_reply": [responses[r[0]] for r in matcher_rankings],
+            "true_reply_in_shortlist": in_shortlist,
+            "exact_match": [p.response_id == g for p, g in zip(predictions, gold)],
         }
     )
     return metrics, rows
@@ -135,19 +123,17 @@ def write_charts(figures: Path, metrics: dict) -> None:
     figures.mkdir(parents=True, exist_ok=True)
     (figures / "hit_rate.svg").write_text(hit_rate_chart(metrics), encoding="utf-8")
     (figures / "token_f1.svg").write_text(token_f1_chart(metrics), encoding="utf-8")
-    (figures / "agreement_k.svg").write_text(agreement_k_chart(metrics), encoding="utf-8")
+    (figures / "rules.svg").write_text(rule_chart(metrics), encoding="utf-8")
 
 
 def log_summary(metrics: dict, k: int) -> None:
     logger.info("Test messages: %d", metrics["test_messages"])
-    ranked_methods = [
-        ("classifier", metrics["classifier"]),
-        ("semantic", metrics["semantic"]),
+    for name, block in [
+        ("app", metrics["app"]),
+        ("matcher alone", metrics["matcher"]),
         ("tfidf reply match", metrics["baselines"]["tfidf_response"]),
         ("tfidf nearest question", metrics["baselines"]["tfidf_question"]),
-        ("semantic nearest question", metrics["experiments"]["semantic_question"]),
-    ]
-    for name, block in ranked_methods:
+    ]:
         logger.info(
             "%-22s top-1 %.3f  top-%d %.3f  token F1 %.3f",
             name,
@@ -156,35 +142,25 @@ def log_summary(metrics: dict, k: int) -> None:
             block[f"top{k}"]["rate"],
             block["token_f1"],
         )
-    logger.info(
-        "%-22s top-1 %.3f  token F1 %.3f",
-        "agreement rule",
-        metrics["combined"]["top1"]["rate"],
-        metrics["combined"]["token_f1"],
-    )
-    by_seen = metrics["experiments"]["combined_by_reply_seen"]
-    by_seen_text = ", ".join(f"{group} {r['rate']:.3f} (n={r['n']})" for group, r in by_seen.items())
-    logger.info("Agreement rule by reply: %s", by_seen_text)
-    best_k, best = max(metrics["experiments"]["agreement_k"].items(), key=lambda item: item[1]["rate"])
-    logger.info("Best k for the agreement rule: %s (top-1 %.3f); the app uses %d", best_k, best["rate"], k)
+    logger.info("Right reply in the shortlist of %d: %.3f", metrics["depth"], metrics["shortlist_recall"]["rate"])
+    logger.info("Rule in use: %s", metrics["rules"]["in_use"])
 
 
 def main(argv=None) -> None:
     args = parse_args(argv)
     configure_logging()
-    config = ModelConfig(artifacts_dir=args.artifacts_dir, top_k=max(args.top_k, max(SWEEP)))
+    config = ModelConfig(artifacts_dir=args.artifacts_dir, top_k=args.top_k)
     root = Path(args.artifacts_dir)
     train_df = pd.read_csv(root / "splits" / "train.csv", keep_default_na=False)
     test_df = pd.read_csv(root / "splits" / "test.csv", keep_default_na=False)
+    validation = json.loads(Path(config.settings_path).read_text(encoding="utf-8")).get("validation", [])
 
     predictor = ResponsePredictor(ModelManager(config))
-    metrics, rows = evaluate(predictor, train_df, test_df, args.top_k)
+    metrics, rows = evaluate(predictor, train_df, test_df, args.top_k, validation)
 
-    training_config = Path(config.model_path) / "training_config.json"
+    training_config = root / "training_config.json"
     if training_config.exists():
         metrics["training"] = json.loads(training_config.read_text(encoding="utf-8"))
-        if metrics["training"].get("stopped_by_time_limit"):
-            logger.warning("The classifier was trained with a cut-short schedule (--max-minutes); see metrics.json")
 
     (root / "metrics.json").write_text(json.dumps(metrics, indent=2), encoding="utf-8")
     rows.to_csv(root / "test_predictions.csv", index=False)
