@@ -29,7 +29,7 @@ The right reply is on the shortlist 88% of the time, so a better re-ranker has r
 
 ## Run it
 
-Python 3.9 to 3.12.
+Python 3.10 to 3.12.
 
 ```bash
 python -m venv .venv && source .venv/bin/activate

@@ -1,13 +1,14 @@
 # Web app
-Flask==3.0.3
+Flask==3.1.3
 gunicorn==23.0.0
 # Models (inference and training)
 numpy==1.26.4
-torch==2.13.0
-transformers==4.46.1
-sentence-transformers==3.2.1
+torch==2.14.1
+transformers==5.23.0
+sentence-transformers==5.7.0
+accelerate==1.15.0
 # Training and evaluation
 scikit-learn==1.5.1
 pandas==2.2.2
-datasets==3.0.2
-pyarrow==17.0.0
+datasets==5.1.0
+pyarrow==25.0.1
