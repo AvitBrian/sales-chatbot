@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Performance · Sales chatbot</title>
+  <meta name="description" content="A sales assistant that answers each customer message with the best reply from a bank of real salesperson replies.">
+  <script>
+    try {
+      const saved = localStorage.getItem('theme');
+      if (saved === 'light' || saved === 'dark') document.documentElement.dataset.theme = saved;
+    } catch (error) {}
+  </script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="static/css/app.css">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M2 3.5A1.5 1.5 0 0 1 3.5 2h9A1.5 1.5 0 0 1 14 3.5v6a1.5 1.5 0 0 1-1.5 1.5H7l-3 3v-3h-.5A1.5 1.5 0 0 1 2 9.5z' fill='%23e08a4f'/%3E%3C/svg%3E">
+</head>
+<body>
+  <header class="masthead">
+    <div class="masthead__inner">
+      <a class="brand" href="index.html">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 3.5A1.5 1.5 0 0 1 3.5 2h9A1.5 1.5 0 0 1 14 3.5v6a1.5 1.5 0 0 1-1.5 1.5H7l-3 3v-3h-.5A1.5 1.5 0 0 1 2 9.5z"/></svg>
+        Sales chatbot
+      </a>
+      
+      <nav class="nav" aria-label="Main">
+        <a href="index.html" >Chat</a>
+        <a href="performance.html" aria-current="page">Performance</a>
+        <a href="about.html" >How it works</a>
+        <button class="theme" id="theme" type="button" aria-label="Appearance: matches your system">
+          <svg viewBox="0 0 20 20" aria-hidden="true">
+            <g class="theme__auto"><circle cx="10" cy="10" r="7" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M10 3a7 7 0 0 1 0 14z" fill="currentColor"/></g>
+            <g class="theme__light" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="10" cy="10" r="3.6"/><path d="M10 1.8v2M10 16.2v2M1.8 10h2M16.2 10h2M4.2 4.2l1.4 1.4M14.4 14.4l1.4 1.4M4.2 15.8l1.4-1.4M14.4 5.6l1.4-1.4"/></g>
+            <path class="theme__dark" d="M15.8 12.6A7 7 0 0 1 7.4 4.2a7 7 0 1 0 8.4 8.4z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>
+          </svg>
+          <span id="theme-label">Auto</span>
+        </button>
+      </nav>
+    </div>
+  </header>
+  <main id="content">
+    
+<div class="page page--wide">
+  <h1>Performance</h1>
+  <p class="lede">How often each method returns the right reply for customer messages the models never saw in training.</p>
+
+  
+  
+  <section class="report" aria-labelledby="results-title">
+    <header class="report__head">
+      <h2 id="results-title">Results on 83 held-out customer messages</h2>
+      
+      
+      <p class="muted small">496 replies in the bank; the matcher shortlists 10 and the re-ranker, bert-base-uncased trained for 1 epoch, orders them. Each rate has a 95% interval because the test set is small.</p>
+    </header>
+
+    <dl class="kpis">
+      <div><dt>Exact reply returned</dt><dd>47%</dd><span>39 of 83 messages, as the app answers</span></div>
+      <div><dt>Right reply in the top 5</dt><dd>78%</dd><span>the app's shortlist</span></div>
+      <div><dt>Right reply on the shortlist</dt><dd>88%</dd><span>the most re-ranking could reach</span></div>
+      <div><dt>Word overlap</dt><dd>0.68</dd><span>token F1 with the true reply, 0 to 1</span></div>
+    </dl>
+
+    <div class="report__grid">
+      <figure class="panel panel--chart">
+        <h3>Exact reply found</h3>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 250" width="640" height="250" role="img" aria-label="Exact reply found, held-out test messages" style="max-width:100%;height:auto;font-family:Manrope, system-ui, sans-serif;font-size:12px"><title>Exact reply found, held-out test messages</title><rect width="640" height="250" style="fill:var(--chart-surface, #ffffff)"/><line x1="190.0" y1="40" x2="190.0" y2="210" style="stroke:var(--border, #ddd4de)" stroke-width="1"/><text x="190.0" y="226" style="fill:var(--muted, #6c5f6e)" text-anchor="middle">0%</text><line x1="288.5" y1="40" x2="288.5" y2="210" style="stroke:var(--border, #ddd4de)" stroke-width="1"/><text x="288.5" y="226" style="fill:var(--muted, #6c5f6e)" text-anchor="middle">25%</text><line x1="387.0" y1="40" x2="387.0" y2="210" style="stroke:var(--border, #ddd4de)" stroke-width="1"/><text x="387.0" y="226" style="fill:var(--muted, #6c5f6e)" text-anchor="middle">50%</text><line x1="485.5" y1="40" x2="485.5" y2="210" style="stroke:var(--border, #ddd4de)" stroke-width="1"/><text x="485.5" y="226" style="fill:var(--muted, #6c5f6e)" text-anchor="middle">75%</text><line x1="584.0" y1="40" x2="584.0" y2="210" style="stroke:var(--border, #ddd4de)" stroke-width="1"/><text x="584.0" y="226" style="fill:var(--muted, #6c5f6e)" text-anchor="middle">100%</text><text x="387.0" y="244" style="fill:var(--muted, #6c5f6e)" text-anchor="middle">Share of test messages</text><rect x="190" y="14" width="10" height="10" rx="2" style="fill:var(--chart-1, #6b4a8a)"/><text x="205" y="23" style="fill:var(--ink, #2a1f31)">Top-1</text><rect x="264" y="14" width="10" height="10" rx="2" style="fill:var(--chart-2, #c2621f)"/><text x="279" y="23" style="fill:var(--ink, #2a1f31)">Top-5</text><text x="180" y="63.0" style="fill:var(--ink, #2a1f31)" text-anchor="end">App (matcher + BERT re-ranker)</text><path d="M190,44 H372.1 q3,0 3,3 V55 q0,3 -3,3 H190 Z" style="fill:var(--chart-1, #6b4a8a)"><title>App (matcher + BERT re-ranker), Top-1: 47%</title></path><text x="381.1" y="55" style="fill:var(--ink, #2a1f31)">47%</text><path d="M190,60 H495.5 q3,0 3,3 V71 q0,3 -3,3 H190 Z" style="fill:var(--chart-2, #c2621f)"><title>App (matcher + BERT re-ranker), Top-5: 78%</title></path><text x="504.5" y="71" style="fill:var(--ink, #2a1f31)">78%</text><text x="180" y="107.0" style="fill:var(--ink, #2a1f31)" text-anchor="end">Matcher alone</text><path d="M190,88 H372.1 q3,0 3,3 V99 q0,3 -3,3 H190 Z" style="fill:var(--chart-1, #6b4a8a)"><title>Matcher alone, Top-1: 47%</title></path><text x="381.1" y="99" style="fill:var(--ink, #2a1f31)">47%</text><path d="M190,104 H495.5 q3,0 3,3 V115 q0,3 -3,3 H190 Z" style="fill:var(--chart-2, #c2621f)"><title>Matcher alone, Top-5: 78%</title></path><text x="504.5" y="115" style="fill:var(--ink, #2a1f31)">78%</text><text x="180" y="151.0" style="fill:var(--ink, #2a1f31)" text-anchor="end">TF-IDF reply match</text><path d="M190,132 H282.0 q3,0 3,3 V143 q0,3 -3,3 H190 Z" style="fill:var(--chart-1, #6b4a8a)"><title>TF-IDF reply match, Top-1: 24%</title></path><text x="291.0" y="143" style="fill:var(--ink, #2a1f31)">24%</text><path d="M190,148 H329.4 q3,0 3,3 V159 q0,3 -3,3 H190 Z" style="fill:var(--chart-2, #c2621f)"><title>TF-IDF reply match, Top-5: 36%</title></path><text x="338.4" y="159" style="fill:var(--ink, #2a1f31)">36%</text><text x="180" y="195.0" style="fill:var(--ink, #2a1f31)" text-anchor="end">TF-IDF nearest question</text><path d="M190,176 H191.7 q3,0 3,3 V187 q0,3 -3,3 H190 Z" style="fill:var(--chart-1, #6b4a8a)"><title>TF-IDF nearest question, Top-1: 1%</title></path><text x="200.7" y="187" style="fill:var(--ink, #2a1f31)">1%</text><path d="M190,192 H191.7 q3,0 3,3 V203 q0,3 -3,3 H190 Z" style="fill:var(--chart-2, #c2621f)"><title>TF-IDF nearest question, Top-5: 1%</title></path><text x="200.7" y="203" style="fill:var(--ink, #2a1f31)">1%</text></svg>
+        <figcaption>Top-1 is the first choice; top-5 counts the right reply anywhere in the shortlist.</figcaption>
+      </figure>
+      <figure class="panel panel--chart">
+        <h3>Word overlap with the true reply</h3>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 186" width="640" height="186" role="img" aria-label="Word overlap with the true reply" style="max-width:100%;height:auto;font-family:Manrope, system-ui, sans-serif;font-size:12px"><title>Word overlap with the true reply</title><rect width="640" height="186" style="fill:var(--chart-surface, #ffffff)"/><line x1="190.0" y1="40" x2="190.0" y2="146" style="stroke:var(--border, #ddd4de)" stroke-width="1"/><text x="190.0" y="162" style="fill:var(--muted, #6c5f6e)" text-anchor="middle">0.00</text><line x1="288.5" y1="40" x2="288.5" y2="146" style="stroke:var(--border, #ddd4de)" stroke-width="1"/><text x="288.5" y="162" style="fill:var(--muted, #6c5f6e)" text-anchor="middle">0.25</text><line x1="387.0" y1="40" x2="387.0" y2="146" style="stroke:var(--border, #ddd4de)" stroke-width="1"/><text x="387.0" y="162" style="fill:var(--muted, #6c5f6e)" text-anchor="middle">0.50</text><line x1="485.5" y1="40" x2="485.5" y2="146" style="stroke:var(--border, #ddd4de)" stroke-width="1"/><text x="485.5" y="162" style="fill:var(--muted, #6c5f6e)" text-anchor="middle">0.75</text><line x1="584.0" y1="40" x2="584.0" y2="146" style="stroke:var(--border, #ddd4de)" stroke-width="1"/><text x="584.0" y="162" style="fill:var(--muted, #6c5f6e)" text-anchor="middle">1.00</text><text x="387.0" y="180" style="fill:var(--muted, #6c5f6e)" text-anchor="middle">Mean token F1 (0 = no shared words, 1 = same words)</text><text x="180" y="55.0" style="fill:var(--ink, #2a1f31)" text-anchor="end">App (matcher + BERT re-ranker)</text><path d="M190,44 H453.1 q3,0 3,3 V55 q0,3 -3,3 H190 Z" style="fill:var(--chart-1, #6b4a8a)"><title>App (matcher + BERT re-ranker), Token F1: 0.68</title></path><text x="462.1" y="55" style="fill:var(--ink, #2a1f31)">0.68</text><text x="180" y="83.0" style="fill:var(--ink, #2a1f31)" text-anchor="end">Matcher alone</text><path d="M190,72 H453.1 q3,0 3,3 V83 q0,3 -3,3 H190 Z" style="fill:var(--chart-1, #6b4a8a)"><title>Matcher alone, Token F1: 0.68</title></path><text x="462.1" y="83" style="fill:var(--ink, #2a1f31)">0.68</text><text x="180" y="111.0" style="fill:var(--ink, #2a1f31)" text-anchor="end">TF-IDF reply match</text><path d="M190,100 H357.5 q3,0 3,3 V111 q0,3 -3,3 H190 Z" style="fill:var(--chart-1, #6b4a8a)"><title>TF-IDF reply match, Token F1: 0.43</title></path><text x="366.5" y="111" style="fill:var(--ink, #2a1f31)">0.43</text><text x="180" y="139.0" style="fill:var(--ink, #2a1f31)" text-anchor="end">TF-IDF nearest question</text><path d="M190,128 H318.8 q3,0 3,3 V139 q0,3 -3,3 H190 Z" style="fill:var(--chart-1, #6b4a8a)"><title>TF-IDF nearest question, Token F1: 0.33</title></path><text x="327.8" y="139" style="fill:var(--ink, #2a1f31)">0.33</text></svg>
+        <figcaption>Partial credit for near-identical replies, which exact matching misses.</figcaption>
+      </figure>
+    </div>
+
+    <div class="panel">
+      <h3>Every method</h3>
+      <table class="methods">
+        <thead><tr><th scope="col">Method</th><th scope="col" class="num">Top-1</th><th scope="col" class="num">95% interval</th><th scope="col" class="num">Top-5</th><th scope="col" class="num">Token F1</th></tr></thead>
+        <tbody>
+          
+          
+          <tr class="is-chosen">
+            <th scope="row">Matcher + BERT re-ranker (what the app returns)</th>
+            <td class="num">47%</td>
+            <td class="num muted">37–58%</td>
+            <td class="num">78%</td>
+            <td class="num">0.68</td>
+          </tr>
+          
+          <tr>
+            <th scope="row">Matcher alone</th>
+            <td class="num">47%</td>
+            <td class="num muted">37–58%</td>
+            <td class="num">78%</td>
+            <td class="num">0.68</td>
+          </tr>
+          
+          <tr>
+            <th scope="row">TF-IDF reply match (baseline)</th>
+            <td class="num">24%</td>
+            <td class="num muted">16–34%</td>
+            <td class="num">36%</td>
+            <td class="num">0.43</td>
+          </tr>
+          
+          <tr>
+            <th scope="row">TF-IDF nearest question (baseline)</th>
+            <td class="num">1%</td>
+            <td class="num muted">0–7%</td>
+            <td class="num">1%</td>
+            <td class="num">0.33</td>
+          </tr>
+          
+        </tbody>
+      </table>
+    </div>
+
+    <div class="report__grid">
+      <div class="panel">
+        <h3>How the app chose its replies</h3>
+        
+        <ul class="split">
+          
+          <li><span class="split__label"><span class="method method--semantic">Matcher alone</span></span><span class="split__bar"><span style="width: 100.0%"></span></span><span class="split__value">100%</span></li>
+          
+        </ul>
+        <p class="hint">The matcher shortlists the closest replies; BERT reads the message with each one and scores how well it answers.</p>
+      </div>
+      <figure class="panel panel--chart">
+        <h3>Ways of combining the two models</h3>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 242" width="640" height="242" role="img" aria-label="Ways of combining the matcher and BERT" style="max-width:100%;height:auto;font-family:Manrope, system-ui, sans-serif;font-size:12px"><title>Ways of combining the matcher and BERT</title><rect width="640" height="242" style="fill:var(--chart-surface, #ffffff)"/><line x1="190.0" y1="40" x2="190.0" y2="202" style="stroke:var(--border, #ddd4de)" stroke-width="1"/><text x="190.0" y="218" style="fill:var(--muted, #6c5f6e)" text-anchor="middle">0%</text><line x1="288.5" y1="40" x2="288.5" y2="202" style="stroke:var(--border, #ddd4de)" stroke-width="1"/><text x="288.5" y="218" style="fill:var(--muted, #6c5f6e)" text-anchor="middle">15%</text><line x1="387.0" y1="40" x2="387.0" y2="202" style="stroke:var(--border, #ddd4de)" stroke-width="1"/><text x="387.0" y="218" style="fill:var(--muted, #6c5f6e)" text-anchor="middle">29%</text><line x1="485.5" y1="40" x2="485.5" y2="202" style="stroke:var(--border, #ddd4de)" stroke-width="1"/><text x="485.5" y="218" style="fill:var(--muted, #6c5f6e)" text-anchor="middle">44%</text><line x1="584.0" y1="40" x2="584.0" y2="202" style="stroke:var(--border, #ddd4de)" stroke-width="1"/><text x="584.0" y="218" style="fill:var(--muted, #6c5f6e)" text-anchor="middle">59%</text><text x="387.0" y="236" style="fill:var(--muted, #6c5f6e)" text-anchor="middle">Share of test messages</text><text x="180" y="55.0" style="fill:var(--ink, #2a1f31)" text-anchor="end">Matcher alone (in use)</text><path d="M190,44 H502.2 q3,0 3,3 V55 q0,3 -3,3 H190 Z" style="fill:var(--chart-1, #6b4a8a)"><title>Matcher alone (in use), Exact reply: 47%</title></path><text x="511.2" y="55" style="fill:var(--ink, #2a1f31)">47%</text><text x="180" y="83.0" style="fill:var(--ink, #2a1f31)" text-anchor="end">BERT re-ranks the shortlist</text><path d="M190,72 H267.8 q3,0 3,3 V83 q0,3 -3,3 H190 Z" style="fill:var(--chart-1, #6b4a8a)"><title>BERT re-ranks the shortlist, Exact reply: 12%</title></path><text x="276.8" y="83" style="fill:var(--ink, #2a1f31)">12%</text><text x="180" y="111.0" style="fill:var(--ink, #2a1f31)" text-anchor="end">Blend, weight 0.1</text><path d="M190,100 H502.2 q3,0 3,3 V111 q0,3 -3,3 H190 Z" style="fill:var(--chart-1, #6b4a8a)"><title>Blend, weight 0.1, Exact reply: 47%</title></path><text x="511.2" y="111" style="fill:var(--ink, #2a1f31)">47%</text><text x="180" y="139.0" style="fill:var(--ink, #2a1f31)" text-anchor="end">Blend, weight 0.25</text><path d="M190,128 H461.8 q3,0 3,3 V139 q0,3 -3,3 H190 Z" style="fill:var(--chart-1, #6b4a8a)"><title>Blend, weight 0.25, Exact reply: 41%</title></path><text x="470.8" y="139" style="fill:var(--ink, #2a1f31)">41%</text><text x="180" y="167.0" style="fill:var(--ink, #2a1f31)" text-anchor="end">Blend, weight 0.5</text><path d="M190,156 H405.2 q3,0 3,3 V167 q0,3 -3,3 H190 Z" style="fill:var(--chart-1, #6b4a8a)"><title>Blend, weight 0.5, Exact reply: 33%</title></path><text x="414.2" y="167" style="fill:var(--ink, #2a1f31)">33%</text><text x="180" y="195.0" style="fill:var(--ink, #2a1f31)" text-anchor="end">Blend, weight 1.0</text><path d="M190,184 H389.0 q3,0 3,3 V195 q0,3 -3,3 H190 Z" style="fill:var(--chart-1, #6b4a8a)"><title>Blend, weight 1.0, Exact reply: 30%</title></path><text x="398.0" y="195" style="fill:var(--ink, #2a1f31)">30%</text></svg>
+        <figcaption>The app uses matcher alone, chosen on the validation messages before the test messages were scored.</figcaption>
+      </figure>
+    </div>
+  </section>
+  
+</div>
+
+  </main>
+  <script src="static/js/theme.js"></script>
+</body>
+</html>

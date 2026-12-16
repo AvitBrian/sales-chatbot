@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Chat · Sales chatbot</title>
+  <meta name="description" content="A sales assistant that answers each customer message with the best reply from a bank of real salesperson replies.">
+  <script>
+    try {
+      const saved = localStorage.getItem('theme');
+      if (saved === 'light' || saved === 'dark') document.documentElement.dataset.theme = saved;
+    } catch (error) {}
+  </script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="static/css/app.css">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M2 3.5A1.5 1.5 0 0 1 3.5 2h9A1.5 1.5 0 0 1 14 3.5v6a1.5 1.5 0 0 1-1.5 1.5H7l-3 3v-3h-.5A1.5 1.5 0 0 1 2 9.5z' fill='%23e08a4f'/%3E%3C/svg%3E">
+</head>
+<body>
+  <header class="masthead">
+    <div class="masthead__inner">
+      <a class="brand" href="index.html">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 3.5A1.5 1.5 0 0 1 3.5 2h9A1.5 1.5 0 0 1 14 3.5v6a1.5 1.5 0 0 1-1.5 1.5H7l-3 3v-3h-.5A1.5 1.5 0 0 1 2 9.5z"/></svg>
+        Sales chatbot
+      </a>
+      
+      <nav class="nav" aria-label="Main">
+        <a href="index.html" aria-current="page">Chat</a>
+        <a href="performance.html" >Performance</a>
+        <a href="about.html" >How it works</a>
+        <button class="theme" id="theme" type="button" aria-label="Appearance: matches your system">
+          <svg viewBox="0 0 20 20" aria-hidden="true">
+            <g class="theme__auto"><circle cx="10" cy="10" r="7" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M10 3a7 7 0 0 1 0 14z" fill="currentColor"/></g>
+            <g class="theme__light" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="10" cy="10" r="3.6"/><path d="M10 1.8v2M10 16.2v2M1.8 10h2M16.2 10h2M4.2 4.2l1.4 1.4M14.4 14.4l1.4 1.4M4.2 15.8l1.4-1.4M14.4 5.6l1.4-1.4"/></g>
+            <path class="theme__dark" d="M15.8 12.6A7 7 0 0 1 7.4 4.2a7 7 0 1 0 8.4 8.4z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>
+          </svg>
+          <span id="theme-label">Auto</span>
+        </button>
+      </nav>
+    </div>
+  </header>
+  <main id="content" class="chat">
+    
+<div class="page chat__page">
+  <div class="chat__head">
+    <h1>Talk to the sales assistant</h1>
+    <div class="chat__tools">
+      <p class="status" id="status" data-health="" role="status"><span class="status__dot"></span><span class="status__text">Checking</span></p>
+      <button type="button" class="button button--secondary button--small" id="reset" hidden>New chat</button>
+    </div>
+  </div>
+
+  <ol class="log" id="log" aria-live="polite">
+    <li class="msg msg--bot" id="greeting">
+      <div class="msg__body">
+        <p class="msg__text">Hi. Tell me what you're looking for and I'll help you find it.</p>
+        <div class="examples" id="examples">
+          <button type="button" class="chip">I need a laptop for video editing</button>
+          <button type="button" class="chip">Do you have anything to help me sleep better?</button>
+          <button type="button" class="chip">Is it worth the price?</button>
+          <button type="button" class="chip">Can I get a discount if I buy two?</button>
+        </div>
+      </div>
+    </li>
+  </ol>
+</div>
+
+<div class="composer">
+  <form class="composer__form page" id="composer" data-api="">
+    <label for="message" class="visually-hidden">Customer message</label>
+    <div class="composer__box">
+      <textarea id="message" name="message" rows="1" maxlength="1000" placeholder="Write as a customer" autocomplete="off" required></textarea>
+      <span class="composer__count" id="count" aria-live="polite"></span>
+      <button type="submit" class="send" id="send" aria-label="Send">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M.99 1.4a.75.75 0 0 1 .8-.1l13 6a.75.75 0 0 1 0 1.37l-13 6a.75.75 0 0 1-1.04-.85L2.3 8 .75 2.18a.75.75 0 0 1 .24-.78ZM3.67 8.75l-1.03 3.86L12.7 8 2.64 3.39l1.03 3.86H8a.75.75 0 0 1 0 1.5Z"/></svg>
+      </button>
+    </div>
+  </form>
+</div>
+
+<script type="module" src="static/js/matcher.js"></script>
+<script src="static/js/chat.js"></script>
+
+  </main>
+  <script src="static/js/theme.js"></script>
+</body>
+</html>

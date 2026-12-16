@@ -8,6 +8,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const status = document.getElementById('status');
     const greeting = document.getElementById('greeting').cloneNode(true);
     const apiUrl = form.dataset.api;
+    const matcher = window.salesbotMatcher;
     const maxChars = Number(input.maxLength);
 
     const el = (tag, className, text) => {
@@ -19,6 +20,18 @@ document.addEventListener('DOMContentLoaded', () => {
 
     const checkModels = async () => {
         const text = status.querySelector('.status__text');
+        if (matcher) {
+            text.textContent = 'Loading the model';
+            try {
+                await matcher.ready;
+                status.classList.add('status--ok');
+                text.textContent = 'Ready';
+            } catch {
+                status.classList.add('status--down');
+                text.textContent = 'Could not load the model. Reload the page to try again.';
+            }
+            return;
+        }
         try {
             const res = await fetch(status.dataset.health);
             const data = await res.json();
@@ -62,6 +75,12 @@ document.addEventListener('DOMContentLoaded', () => {
         body.scrollIntoView({ block: 'end', behavior: 'smooth' });
         sendButton.disabled = true;
         try {
+            if (matcher) {
+                const data = await matcher.predict(message);
+                typing.remove();
+                showReply(body, data);
+                return;
+            }
             const res = await fetch(apiUrl, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },

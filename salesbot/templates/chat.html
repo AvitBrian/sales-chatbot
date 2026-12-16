@@ -5,7 +5,7 @@
   <div class="chat__head">
     <h1>Talk to the sales assistant</h1>
     <div class="chat__tools">
-      <p class="status" id="status" data-health="{{ url_for('main.healthz') }}" role="status"><span class="status__dot"></span><span class="status__text">Checking</span></p>
+      <p class="status" id="status" data-health="{{ '' if config.STATIC_SITE else url_for('main.healthz') }}" role="status"><span class="status__dot"></span><span class="status__text">Checking</span></p>
       <button type="button" class="button button--secondary button--small" id="reset" hidden>New chat</button>
     </div>
   </div>
@@ -26,7 +26,7 @@
 </div>
 
 <div class="composer">
-  <form class="composer__form page" id="composer" data-api="{{ url_for('main.api_predict') }}">
+  <form class="composer__form page" id="composer" data-api="{{ '' if config.STATIC_SITE else url_for('main.api_predict') }}">
     <label for="message" class="visually-hidden">Customer message</label>
     <div class="composer__box">
       <textarea id="message" name="message" rows="1" maxlength="{{ max_chars }}" placeholder="Write as a customer" autocomplete="off" required></textarea>
@@ -38,5 +38,6 @@
   </form>
 </div>
 
+{% if config.STATIC_SITE %}<script type="module" src="{{ url_for('static', filename='js/matcher.js') }}"></script>{% endif %}
 <script src="{{ url_for('static', filename='js/chat.js') }}"></script>
 {% endblock %}

@@ -2,6 +2,8 @@
 
 A retrieval-based sales assistant. Type a customer message and it picks the best reply from several hundred salesperson replies. It never writes new text, so it can't invent products or prices.
 
+Try it at [avitbrian.github.io/sales-chatbot](https://avitbrian.github.io/sales-chatbot/). The site runs the fine-tuned matcher in your browser, so the first visit downloads about 25 MB.
+
 ![Chat interface](docs/screenshots/chat.png)
 
 [Video demo](https://drive.google.com/file/d/1wlPwvtLfGfF-v8KR9NLjVRFK_EofYne2/view?usp=sharing)
@@ -46,7 +48,7 @@ docker compose run --rm evaluate
 docker compose up app              # http://127.0.0.1:8000
 ```
 
-`python scripts/train.py --model-name distilbert-base-uncased --extra-pairs 2000` is a faster first run. Tests: `pip install -r requirements-dev.txt && pytest -q`. Every script lists its options with `--help`.
+`python scripts/train.py --model-name distilbert-base-uncased --extra-pairs 2000` is a faster first run. After training, `pip install -r requirements-site.txt && python scripts/build_site.py` rebuilds the website in `site/`; pushing it to main publishes it. Tests: `pip install -r requirements-dev.txt && pytest -q`. Every script lists its options with `--help`.
 
 The API is `POST /api/v1/predict` with `{"message": "..."}`; it returns the reply, how it was chosen and both models' top replies. `GET /healthz` reports whether the models are loaded. Details are in the [model card](docs/model-card.md).
 
