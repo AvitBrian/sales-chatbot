@@ -3,7 +3,7 @@ Flask==3.0.3
 gunicorn==23.0.0
 # Models (inference and training)
 numpy==1.26.4
-torch==2.5.1
+torch==2.13.0
 transformers==4.46.1
 sentence-transformers==3.2.1
 # Training and evaluation
