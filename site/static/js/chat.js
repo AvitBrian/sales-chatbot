@@ -60,10 +60,6 @@ document.addEventListener('DOMContentLoaded', () => {
         return body;
     };
 
-    const showReply = (body, data) => {
-        body.append(el('p', 'msg__text', data.response));
-    };
-
     const sendMessage = async (message) => {
         log.querySelector('.examples')?.remove();
         addMessage('user').append(el('p', 'msg__text', message));
@@ -75,31 +71,13 @@ document.addEventListener('DOMContentLoaded', () => {
         body.scrollIntoView({ block: 'end', behavior: 'smooth' });
         sendButton.disabled = true;
         try {
-            if (matcher) {
-                const data = await matcher.predict(message);
-                typing.remove();
-                showReply(body, data);
-                return;
-            }
-            const res = await fetch(apiUrl, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ message }),
-            });
-            const data = await res.json().catch(() => ({}));
-            typing.remove();
-            if (res.ok) {
-                showReply(body, data);
-            } else {
-                body.parentElement.classList.add('msg--error');
-                body.append(el('p', 'msg__text', data.error || `The server answered with status ${res.status}.`));
-                if (res.status === 503) checkModels();
-            }
-        } catch {
-            typing.remove();
+            const data = await askBot(apiUrl, message);
+            body.append(el('p', 'msg__text', data.response));
+        } catch (error) {
             body.parentElement.classList.add('msg--error');
-            body.append(el('p', 'msg__text', 'Could not reach the server. Check that it is running and try again.'));
+            body.append(el('p', 'msg__text', error.message));
         } finally {
+            typing.remove();
             sendButton.disabled = false;
             body.scrollIntoView({ block: 'end', behavior: 'smooth' });
         }

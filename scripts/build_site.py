@@ -9,19 +9,15 @@ Needs artifacts/ from scripts/train.py and scripts/evaluate.py, and the packages
 from __future__ import annotations
 
 import argparse
-import json
 import re
 import shutil
-import sys
 from pathlib import Path
 
 import numpy as np
+from flask import Flask
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-
-from salesbot import create_app  # noqa: E402
-from salesbot.config import ModelConfig  # noqa: E402
-from salesbot.models import responses_from_mapping  # noqa: E402
+from salesbot import create_app
+from salesbot.config import ModelConfig
 
 PAGES = {"/": "index.html", "/performance": "performance.html", "/about": "about.html"}
 TOKENIZER_FILES = ["config.json", "tokenizer.json", "tokenizer_config.json", "special_tokens_map.json", "vocab.txt"]
@@ -66,11 +62,9 @@ def export_matcher(model_dir: Path, out: Path) -> None:
 
 
 def write_replies(config: ModelConfig, out: Path) -> None:
-    mapping = json.loads(Path(config.label_mapping_path).read_text(encoding="utf-8"))
-    embeddings = np.load(config.embeddings_path).astype(np.float32)
     out.mkdir(parents=True, exist_ok=True)
-    (out / "replies.json").write_text(json.dumps(responses_from_mapping(mapping)), encoding="utf-8")
-    embeddings.tofile(out / "embeddings.bin")
+    shutil.copy(config.replies_path, out / "replies.json")
+    np.load(config.embeddings_path).tofile(out / "embeddings.bin")
 
 
 def relative_links(html: str) -> str:
@@ -80,8 +74,7 @@ def relative_links(html: str) -> str:
     return re.sub(r'(href|src)="/static/', r'\1="static/', html)
 
 
-def render_pages(config: ModelConfig, out: Path) -> None:
-    app = create_app(config)
+def render_pages(app: Flask, out: Path) -> None:
     app.config["STATIC_SITE"] = True
     client = app.test_client()
     for route, page in PAGES.items():
@@ -105,7 +98,7 @@ def main() -> None:
     if not args.skip_model:
         export_matcher(Path(config.semantic_model_path), out / "model" / "matcher")
     write_replies(config, out / "data")
-    render_pages(config, out)
+    render_pages(create_app(config), out)
     print(f"Wrote the site to {out}/")
 
 

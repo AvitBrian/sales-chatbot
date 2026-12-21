@@ -5,11 +5,11 @@ Most replies are unique sentences, so exact match is strict; token F1 gives part
 
 from __future__ import annotations
 
-import math
 from collections import Counter
 from collections.abc import Sequence
 
 import numpy as np
+from scipy.stats import binomtest
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.metrics.pairwise import linear_kernel
 
@@ -17,29 +17,14 @@ from .models import RULE_BLEND, RULE_MATCHER, RULE_RERANK, combine_scores
 from .preprocessing import TextPreprocessor
 
 
-def wilson_interval(hits: int, n: int, z: float = 1.96) -> tuple[float, float]:
-    """95% Wilson score interval for a proportion (better than +-1.96*se on small samples)."""
-    if n == 0:
-        return (0.0, 0.0)
-    p = hits / n
-    denom = 1 + z**2 / n
-    centre = (p + z**2 / (2 * n)) / denom
-    half = z * math.sqrt(p * (1 - p) / n + z**2 / (4 * n**2)) / denom
-    return (max(0.0, centre - half), min(1.0, centre + half))
-
-
 def rate(hits: int, n: int) -> dict:
-    lo, hi = wilson_interval(hits, n)
-    return {
-        "rate": round(hits / n, 4) if n else 0.0,
-        "hits": int(hits),
-        "n": int(n),
-        "ci95": [round(lo, 4), round(hi, 4)],
-    }
+    """The share of hits with its 95% Wilson interval, which stays sensible on small test sets."""
+    ci = binomtest(hits, n).proportion_ci(method="wilson")
+    return {"rate": round(hits / n, 4), "hits": hits, "n": n, "ci95": [round(ci.low, 4), round(ci.high, 4)]}
 
 
 def topk_hits(rankings: Sequence[Sequence[int]], gold: Sequence[int], k: int) -> int:
-    return sum(1 for ranking, g in zip(rankings, gold) if g in list(ranking)[:k])
+    return sum(1 for ranking, g in zip(rankings, gold, strict=True) if g in list(ranking)[:k])
 
 
 def token_f1(predicted: str, reference: str) -> float:
@@ -55,8 +40,8 @@ def token_f1(predicted: str, reference: str) -> float:
 
 
 def mean_token_f1(predicted_ids: Sequence[int], gold: Sequence[int], responses: Sequence[str]) -> float:
-    scores = [token_f1(responses[p], responses[g]) for p, g in zip(predicted_ids, gold)]
-    return round(float(np.mean(scores)), 4) if scores else 0.0
+    scores = [token_f1(responses[p], responses[g]) for p, g in zip(predicted_ids, gold, strict=True)]
+    return round(float(np.mean(scores)), 4)
 
 
 def ranking_metrics(rankings: Sequence[Sequence[int]], gold: Sequence[int], responses: Sequence[str], k: int) -> dict:
@@ -114,8 +99,8 @@ def rule_label(rule: dict) -> str:
 
 def mean_reciprocal_rank(rankings: Sequence[Sequence[int]], gold: Sequence[int]) -> float:
     """1 for the right reply first, 1/2 for second, and so on; 0 when it is not in the ranking."""
-    scores = [1 / (list(r).index(g) + 1) if g in r else 0.0 for r, g in zip(rankings, gold)]
-    return round(float(np.mean(scores)), 4) if scores else 0.0
+    scores = [1 / (list(r).index(g) + 1) if g in r else 0.0 for r, g in zip(rankings, gold, strict=True)]
+    return round(float(np.mean(scores)), 4)
 
 
 def rule_rankings(scored: Sequence[tuple], rule: dict, k: int) -> list[list[int]]:
@@ -132,10 +117,12 @@ def compare_rules(scored: Sequence[tuple], gold: Sequence[int]) -> list[dict]:
     results = []
     for rule in RULE_OPTIONS:
         rankings = rule_rankings(scored, rule, 10)
+        hits = topk_hits(rankings, gold, 1)
         results.append({
             "rule": rule,
             "label": rule_label(rule),
-            "top1": round(topk_hits(rankings, gold, 1) / len(gold), 4),
+            "hits": hits,
+            "top1": round(hits / len(gold), 4),
             "mrr10": mean_reciprocal_rank(rankings, gold),
         })
     return results
@@ -145,3 +132,13 @@ def choose_rule(results: list[dict]) -> dict:
     """Best top-1, then best MRR@10; on a full tie, a rule that uses BERT over the matcher alone."""
     best = max(results, key=lambda r: (r["top1"], r["mrr10"], r["rule"]["name"] != RULE_MATCHER))
     return best["rule"]
+
+
+def method_results(metrics: dict) -> list[tuple[str, dict]]:
+    """The app, the matcher on its own and the two baselines, with the label every report gives them."""
+    return [
+        ("The app", metrics["app"]),
+        ("Matcher alone", metrics["matcher"]),
+        ("TF-IDF reply match (baseline)", metrics["baselines"]["tfidf_response"]),
+        ("TF-IDF nearest question (baseline)", metrics["baselines"]["tfidf_question"]),
+    ]

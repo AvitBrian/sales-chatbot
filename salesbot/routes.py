@@ -1,17 +1,14 @@
 from __future__ import annotations
 
 import json
-import logging
 from pathlib import Path
 
-from flask import Blueprint, current_app, jsonify, render_template, request
+from flask import Blueprint, abort, current_app, jsonify, render_template, request
+from werkzeug.exceptions import HTTPException
 
 from . import __version__
-from .charts import hit_rate_chart, rule_chart, token_f1_chart
-from .models import ModelNotReady
-from .schema import validate_message
-
-logger = logging.getLogger(__name__)
+from .evaluation import method_results
+from .preprocessing import TextPreprocessor
 
 bp = Blueprint("main", __name__)
 
@@ -26,28 +23,19 @@ def _max_chars() -> int:
     return current_app.extensions["salesbot.config"].max_input_chars
 
 
-def _capitalize_first(text: str) -> str:
-    """Error messages start in lowercase; capitalise only the first letter (str.capitalize lowercases the rest)."""
-    return text[:1].upper() + text[1:]
-
-
-def _read_message(field: str):
-    if not request.is_json:
-        return None, (jsonify({"error": "Send the message as JSON with Content-Type: application/json."}), 415)
-    message, error = validate_message(request.get_json(silent=True), field, _max_chars())
-    if error:
-        return None, (jsonify({"error": error}), 400)
-    return message, None
-
-
-def _answer(message: str):
-    try:
-        return _predictor().predict(message), None
-    except ModelNotReady as exc:
-        return None, (jsonify({"error": _capitalize_first(str(exc))}), 503)
-    except Exception:
-        logger.exception("Prediction failed")
-        return None, (jsonify({"error": "Something went wrong while answering. Check the server log."}), 500)
+def _read_message() -> str:
+    """The customer message from the JSON body; a 400 carries a sentence the chat UI shows as is."""
+    payload = request.get_json()
+    if not isinstance(payload, dict) or not isinstance(payload.get("message"), str):
+        abort(400, 'Send a JSON object with a "message" string, for example {"message": "Do you have laptops?"}.')
+    message = payload["message"].strip()
+    if not message:
+        abort(400, "Type a message first.")
+    if len(message) > _max_chars():
+        abort(400, f"Messages can be at most {_max_chars()} characters (this one has {len(message)}).")
+    if not TextPreprocessor.prepare_query(message):
+        abort(400, "The message needs at least one word; the models only read letters.")
+    return message
 
 
 def _replies(top: list[tuple[int, float]]) -> list[dict]:
@@ -55,61 +43,29 @@ def _replies(top: list[tuple[int, float]]) -> list[dict]:
     return [{"response": responses[i], "score": round(score, 4)} for i, score in top[:ALTERNATIVES_SHOWN]]
 
 
-
-
-def _metrics() -> dict | None:
-    """The results written by scripts/evaluate.py, or None before the first evaluation."""
-    path = Path(current_app.extensions["salesbot.config"].artifacts_dir) / "metrics.json"
-    try:
-        return json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return None
-
-
 @bp.get("/")
 def home():
-    return render_template("chat.html", version=__version__, max_chars=_max_chars())
+    return render_template("chat.html", max_chars=_max_chars())
 
 
 @bp.get("/performance")
 def performance():
-    metrics = _metrics()
-    charts = {}
-    if metrics and "app" in metrics:
-        charts = {
-            "hit_rate": hit_rate_chart(metrics),
-            "token_f1": token_f1_chart(metrics),
-            "rules": rule_chart(metrics),
-        }
-    else:
-        metrics = None  # none yet, or written by an older version; evaluate.py writes the current format
-    return render_template("performance.html", metrics=metrics, charts=charts, version=__version__)
+    path = Path(current_app.extensions["salesbot.config"].artifacts_dir) / "metrics.json"
+    if not path.exists():
+        return render_template("performance.html", metrics=None)
+    metrics = json.loads(path.read_text(encoding="utf-8"))
+    return render_template("performance.html", metrics=metrics, methods=method_results(metrics))
 
 
 @bp.get("/about")
 def about():
-    return render_template(
-        "about.html",
-        version=__version__,
-        max_chars=_max_chars(),
-    )
-
-
-@bp.app_errorhandler(413)
-def too_large(_error):
-    limit = current_app.config["MAX_CONTENT_LENGTH"] // 1024
-    return jsonify({"error": f"The request is larger than {limit} KB."}), 413
+    return render_template("about.html", max_chars=_max_chars())
 
 
 @bp.post("/api/v1/predict")
 def api_predict():
     """Answer one customer message: {"message": "..."} -> response, method and scores."""
-    message, failure = _read_message("message")
-    if failure:
-        return failure
-    prediction, failure = _answer(message)
-    if failure:
-        return failure
+    prediction = _predictor().predict(_read_message())
     return jsonify(
         {
             "response": prediction.response,
@@ -124,24 +80,14 @@ def api_predict():
     )
 
 
-@bp.post("/predict")
-def predict():
-    """Older endpoint kept for existing clients: {"input": "..."} -> {"response": "..."}."""
-    message, failure = _read_message("input")
-    if failure:
-        return failure
-    prediction, failure = _answer(message)
-    if failure:
-        return failure
-    return jsonify({"response": prediction.response})
-
-
 @bp.get("/healthz")
 def healthz():
-    manager = _predictor().model_manager
-    try:
-        manager.load()
-    except ModelNotReady as exc:
-        error = _capitalize_first(str(exc))
-        return jsonify({"status": "unavailable", "version": __version__, "error": error}), 503
-    return jsonify({"status": "ok", "version": __version__, "responses": len(manager.responses)})
+    return jsonify({"status": "ok", "version": __version__, "responses": len(_predictor().model_manager.responses)})
+
+
+@bp.app_errorhandler(HTTPException)
+def http_error(error: HTTPException):
+    """JSON for the API, which the chat shows as is; pages keep Flask's HTML error page."""
+    if request.path.startswith("/api/"):
+        return jsonify(error=error.description), error.code
+    return error

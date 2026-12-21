@@ -63,7 +63,7 @@
 
   <section class="inspect" aria-labelledby="inspect-title">
     <h2 id="inspect-title">See how a reply is chosen</h2>
-    <form class="inspect__form" id="inspect" data-api="">
+    <form class="inspect__form" id="inspect" data-api="" data-labels='{"agreement": "BERT kept the closest reply", "reranked": "BERT chose another reply from the shortlist", "semantic": "Matcher alone"}'>
       <label for="inspect-message" class="visually-hidden">Customer message</label>
       <input id="inspect-message" type="text" maxlength="1000" placeholder="Write a customer message" autocomplete="off" required>
       <button class="button" type="submit">Show the choice</button>
@@ -85,6 +85,7 @@
   <p class="muted small">Version 1.0.0 · <a href="https://github.com/AvitBrian/sales-chatbot">Source on GitHub</a></p>
 </div>
 <script type="module" src="static/js/matcher.js"></script>
+<script src="static/js/ask.js"></script>
 <script src="static/js/inspect.js"></script>
 
   </main>

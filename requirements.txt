@@ -9,6 +9,7 @@ sentence-transformers==5.7.0
 accelerate==1.15.0
 # Training and evaluation
 scikit-learn==1.5.1
+scipy==1.15.3
 pandas==2.2.2
 datasets==5.1.0
 pyarrow==25.0.1
