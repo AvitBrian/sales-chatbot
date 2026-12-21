@@ -25,7 +25,7 @@ On 83 messages from conversations the models never saw, choosing from 496 replie
 | BERT re-ranking the matcher's shortlist | 12% | – | – |
 | TF-IDF over the replies (baseline) | 24% | 36% | 0.43 |
 
-The right reply is on the shortlist 88% of the time, so a better re-ranker has room to help, but the BERT trained here (one epoch on a laptop CPU) did not beat the matcher, and no mix of the two did better on validation. An earlier version, where BERT named the kind of reply a message needs, got the kind right 71% of the time but did not improve the answers either. The test set is small, so treat these as rough numbers (the 95% interval for 47% is 37–58%).
+The right reply is on the shortlist 88% of the time, so a better re-ranker has room to help, but the BERT trained here (one epoch on a laptop CPU) did not beat the matcher, and no mix of the two did better on validation. Having BERT name the kind of reply a message needs got the kind right 71% of the time but did not improve the answers either. The test set is small, so treat these as rough numbers (the 95% interval for 47% is 37–58%).
 
 ## Run it
 
@@ -34,6 +34,7 @@ Python 3.10 to 3.12.
 ```bash
 python -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
+pip install -e .
 
 python scripts/train.py        # downloads the data and models, then trains (about 75 minutes on a laptop)
 python scripts/evaluate.py

@@ -17,13 +17,6 @@ chatbot_env/
 artifacts/*
 !artifacts/metrics.json
 
-# Old v1 output folders and training logs
-saved_model/
-sent_transf/
-results/
-logs/
-runs/
-
 # OS / editor
 .DS_Store
 .idea/

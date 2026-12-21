@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import json
 import logging
 from collections.abc import Iterable
 from pathlib import Path
@@ -57,20 +56,12 @@ def load_all_pairs(data_file: str | None = None) -> pd.DataFrame:
     return pairs
 
 
-def load_pairs(data_file: str | None = None, n_pairs: int | None = 500) -> pd.DataFrame:
-    """Customer/salesperson pairs from the dataset, cut to the first n_pairs (None or 0 = all)."""
-    pairs = load_all_pairs(data_file)
-    if n_pairs:
-        pairs = pairs.head(n_pairs).reset_index(drop=True)
-    return pairs
-
-
 def extra_training_pairs(all_pairs: pd.DataFrame, sample: pd.DataFrame, limit: int) -> pd.DataFrame:
     """Up to `limit` more pairs for training, from conversations with no turn in the sample, so none of
     them shares a conversation with a validation or test message."""
     used = set(sample["conversation_id"])
     rest = all_pairs.iloc[len(sample) :]
-    return rest[~rest["conversation_id"].isin(used)].head(max(limit, 0)).reset_index(drop=True)
+    return rest[~rest["conversation_id"].isin(used)].head(limit).reset_index(drop=True)
 
 
 def split_by_conversation(
@@ -88,16 +79,3 @@ def split_by_conversation(
         rest.iloc[val_idx].reset_index(drop=True),
         rest.iloc[test_idx].reset_index(drop=True),
     )
-
-
-def build_label_mapping(answers: Iterable[str]) -> dict[str, int]:
-    mapping: dict[str, int] = {}
-    for answer in answers:
-        if isinstance(answer, str) and answer and answer not in mapping:
-            mapping[answer] = len(mapping)
-    return mapping
-
-
-def save_label_mapping(mapping: dict[str, int], path: str) -> None:
-    with open(path, "w", encoding="utf-8") as file:
-        json.dump(mapping, file, ensure_ascii=False, indent=0)

@@ -1,11 +1,13 @@
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import numpy as np
 import pytest
 
 from salesbot import create_app
 from salesbot.config import ModelConfig
-from salesbot.models import ModelManager, ResponsePredictor
+from salesbot.models import ResponsePredictor
 
 RESPONSES = [
     "Of course! What do you need the laptop for?",
@@ -15,41 +17,38 @@ RESPONSES = [
 ]
 
 
-class FakeModelManager(ModelManager):
-    def __init__(self, config: ModelConfig, fail: str = "", rule=None):
-        super().__init__(config)
-        self.fail = fail
-        self.rule_to_use = rule or {"name": "rerank"}
-        self.load_calls = 0
+class FakeMatcher:
+    """Every message gets the same similarities; with identity reply embeddings, encode returns them directly."""
 
-    def _load_all(self) -> None:
-        self.load_calls += 1
-        if self.fail:
-            from salesbot.models import ModelNotReady
+    def __init__(self, similarities):
+        self.similarities = np.array(similarities, dtype=np.float32)
+        self.messages = []
 
-            raise ModelNotReady(self.fail)
-        self.label_mapping = {text: i for i, text in enumerate(RESPONSES)}
-        self.responses = list(RESPONSES)
-        self.response_embeddings = np.eye(len(RESPONSES), dtype=np.float32)
-        self.rule = dict(self.rule_to_use)
-        self.depth = 3
+    def encode(self, message, normalize_embeddings):
+        self.messages.append(message)
+        return self.similarities
 
 
-class FakePredictor(ResponsePredictor):
-    """Fixed similarities and re-ranker scores (one per reply), so every branch of the rule can be tested."""
+class FakeReranker:
+    def __init__(self, scores):
+        self.scores = dict(zip(RESPONSES, scores, strict=True))
 
-    def __init__(self, manager, scores=(0.8, 0.2, 0.1, 0.0), rerank=(0.9, 0.1, 0.2, 0.3)):
-        super().__init__(manager)
-        self.scores = np.array(scores, dtype=np.float32)
-        self.rerank = np.array(rerank, dtype=np.float32)
-        self.queries = []
+    def predict(self, pairs, show_progress_bar):
+        return np.array([self.scores[reply] for _, reply in pairs], dtype=np.float32)
 
-    def _rerank_scores(self, message, ids):
-        self.queries.append(message)
-        return self.rerank[ids]
 
-    def _semantic_scores(self, query):
-        return self.scores
+def fake_predictor(config, rule=None, similarities=(0.8, 0.2, 0.1, 0.0), rerank=(0.9, 0.1, 0.2, 0.3)):
+    """A predictor with fixed scores and a shortlist of 3, so every branch of the rules can be tested."""
+    manager = SimpleNamespace(
+        config=config,
+        responses=list(RESPONSES),
+        rule=rule or {"name": "rerank"},
+        depth=3,
+        semantic_model=FakeMatcher(similarities),
+        reranker=FakeReranker(rerank),
+        response_embeddings=np.eye(len(RESPONSES), dtype=np.float32),
+    )
+    return ResponsePredictor(manager)
 
 
 @pytest.fixture
@@ -58,12 +57,5 @@ def config(tmp_path):
 
 
 @pytest.fixture
-def predictor(config):
-    return FakePredictor(FakeModelManager(config))
-
-
-@pytest.fixture
-def client(config, predictor):
-    app = create_app(config=config, predictor=predictor)
-    app.config["TESTING"] = True
-    return app.test_client()
+def client(config):
+    return create_app(config=config, predictor=fake_predictor(config)).test_client()

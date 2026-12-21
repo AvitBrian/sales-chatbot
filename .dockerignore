@@ -9,6 +9,5 @@ notebooks
 docs
 tests
 artifacts
-_to_delete
 .env
 site

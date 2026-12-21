@@ -2,9 +2,7 @@
 
 from __future__ import annotations
 
-import importlib.util
 import json
-import sys
 from pathlib import Path
 
 import pytest
@@ -13,19 +11,12 @@ pytest.importorskip("torch")
 pytest.importorskip("transformers")
 pytest.importorskip("sentence_transformers")
 
-ROOT = Path(__file__).resolve().parents[1]
 TOPICS = ["laptop", "phone", "printer", "camera", "sleep aid", "insurance"]
 
 
-def _load_script(name: str):
-    spec = importlib.util.spec_from_file_location(f"script_{name}", ROOT / "scripts" / f"{name}.py")
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
 def _tiny_models(folder: Path, words: set) -> tuple:
-    from sentence_transformers import SentenceTransformer, models
+    from sentence_transformers import SentenceTransformer
+    from sentence_transformers.sentence_transformer.modules import Pooling, Transformer
     from transformers import BertConfig, BertModel, BertTokenizerFast
 
     folder.mkdir(parents=True)
@@ -43,7 +34,7 @@ def _tiny_models(folder: Path, words: set) -> tuple:
     BertModel(config).save_pretrained(folder / "base")
     tokenizer.save_pretrained(folder / "base")
     st = SentenceTransformer(
-        modules=[models.Transformer(str(folder / "base"), max_seq_length=64), models.Pooling(16, "mean")], device="cpu"
+        modules=[Transformer(str(folder / "base"), max_seq_length=64), Pooling(16, "mean")], device="cpu"
     )
     st.save(str(folder / "st"))
     return folder / "base", folder / "st"
@@ -69,9 +60,10 @@ def test_train_evaluate_and_serve(tmp_path, monkeypatch):
     monkeypatch.setenv("HF_HUB_OFFLINE", "1")
     data, bert, st = _data_and_models(tmp_path)
 
-    artifacts, figures = tmp_path / "artifacts", tmp_path / "figures"
-    sys.path.insert(0, str(ROOT))
-    _load_script("train").main(
+    from scripts import evaluate, train
+
+    artifacts = tmp_path / "artifacts"
+    train.main(
         [
             "--model-name",
             str(bert),
@@ -103,13 +95,13 @@ def test_train_evaluate_and_serve(tmp_path, monkeypatch):
             "1",
         ]
     )
-    _load_script("evaluate").main(["--artifacts-dir", str(artifacts), "--figures-dir", str(figures)])
+    evaluate.main(["--artifacts-dir", str(artifacts)])
 
     metrics = json.loads((artifacts / "metrics.json").read_text())
     training = metrics["training"]
     assert metrics["responses_in_bank"] == 48 and metrics["depth"] == 4
     assert metrics["test_messages"] > 0
-    assert (figures / "rules.svg").exists() and (artifacts / "test_predictions.csv").exists()
+    assert (artifacts / "test_predictions.csv").exists()
     assert training["epochs"] == 1 and training["extra_pairs"] == 12
     # One right and up to two wrong message-reply pairs per training message
     messages = training["split_pairs"]["train"] + 12

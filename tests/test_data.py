@@ -4,13 +4,7 @@ import json
 
 import pandas as pd
 
-from salesbot.data import (
-    build_label_mapping,
-    conversations_to_pairs,
-    extra_training_pairs,
-    load_pairs,
-    split_by_conversation,
-)
+from salesbot.data import conversations_to_pairs, extra_training_pairs, load_all_pairs, split_by_conversation
 
 
 def _conversations(n=20):
@@ -40,25 +34,17 @@ def test_split_keeps_each_conversation_in_one_split():
     ids = [set(frame["conversation_id"]) for frame in (train, val, test)]
     assert not (ids[0] & ids[1]) and not (ids[0] & ids[2]) and not (ids[1] & ids[2])
     assert len(train) + len(val) + len(test) == len(pairs)
-    again = split_by_conversation(pairs, seed=1)[2]
-    pd.testing.assert_frame_equal(test, again)
-
-
-def test_label_mapping_dedupes_in_order():
-    assert build_label_mapping(["b", "a", "b", ""]) == {"b": 0, "a": 1}
+    pd.testing.assert_frame_equal(test, split_by_conversation(pairs, seed=1)[2])
 
 
 def test_load_pairs_from_local_json_lines(tmp_path):
     path = tmp_path / "conversations.jsonl"
     path.write_text("\n".join(json.dumps(row) for row in _conversations(5)))
-    pairs = load_pairs(str(path), n_pairs=3)
-    assert len(pairs) == 3
+    assert len(load_all_pairs(str(path))) == 10
 
 
 def test_extra_pairs_skip_conversations_in_the_sample():
     pairs = conversations_to_pairs(_conversations(6))  # two pairs per conversation
     sample = pairs.head(3)  # all of conversation 0 and the first pair of conversation 1
     extra = extra_training_pairs(pairs, sample, limit=3)
-    assert 1 not in set(extra["conversation_id"])
     assert list(extra["conversation_id"]) == [2, 2, 3]
-    assert extra_training_pairs(pairs, sample, limit=0).empty

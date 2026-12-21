@@ -21,7 +21,7 @@
 
   <section class="inspect" aria-labelledby="inspect-title">
     <h2 id="inspect-title">See how a reply is chosen</h2>
-    <form class="inspect__form" id="inspect" data-api="{{ '' if config.STATIC_SITE else url_for('main.api_predict') }}">
+    <form class="inspect__form" id="inspect" data-api="{{ '' if config.STATIC_SITE else url_for('main.api_predict') }}" data-labels='{{ method_labels|tojson }}'>
       <label for="inspect-message" class="visually-hidden">Customer message</label>
       <input id="inspect-message" type="text" maxlength="{{ max_chars }}" placeholder="Write a customer message" autocomplete="off" required>
       <button class="button" type="submit">Show the choice</button>
@@ -46,5 +46,6 @@
   <p class="muted small">Version {{ version }} · <a href="https://github.com/AvitBrian/sales-chatbot">Source on GitHub</a></p>
 </div>
 {% if config.STATIC_SITE %}<script type="module" src="{{ url_for('static', filename='js/matcher.js') }}"></script>{% endif %}
+<script src="{{ url_for('static', filename='js/ask.js') }}"></script>
 <script src="{{ url_for('static', filename='js/inspect.js') }}"></script>
 {% endblock %}

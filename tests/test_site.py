@@ -1,14 +1,9 @@
 from __future__ import annotations
 
-import importlib.util
-from pathlib import Path
+from salesbot import create_app
+from scripts import build_site
 
-from salesbot.config import ModelConfig
-
-ROOT = Path(__file__).resolve().parents[1]
-spec = importlib.util.spec_from_file_location("build_site", ROOT / "scripts" / "build_site.py")
-build_site = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(build_site)
+from .conftest import fake_predictor
 
 
 def test_links_work_under_a_sub_path():
@@ -19,8 +14,8 @@ def test_links_work_under_a_sub_path():
     )
 
 
-def test_pages_run_the_matcher_in_the_browser(tmp_path):
-    build_site.render_pages(ModelConfig(artifacts_dir=str(tmp_path / "artifacts")), tmp_path)
+def test_pages_run_the_matcher_in_the_browser(tmp_path, config):
+    build_site.render_pages(create_app(config, predictor=fake_predictor(config)), tmp_path)
 
     chat = (tmp_path / "index.html").read_text(encoding="utf-8")
     about = (tmp_path / "about.html").read_text(encoding="utf-8")

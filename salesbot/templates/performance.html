@@ -2,6 +2,7 @@
 {% block title %}Performance{% endblock %}
 {% macro pct(r) %}{{ '%.0f'|format(r.rate * 100) }}%{% endmacro %}
 {% macro ci(r) %}{{ '%.0f'|format(r.ci95[0] * 100) }}–{{ '%.0f'|format(r.ci95[1] * 100) }}%{% endmacro %}
+{% macro bar(label, value, text) %}<li><span class="split__label">{{ label }}</span><span class="split__bar"><span style="width: {{ '%.1f'|format(value * 100) }}%"></span></span><span class="split__value">{{ text }}</span></li>{% endmacro %}
 {% block content %}
 <div class="page page--wide">
   <h1>Performance</h1>
@@ -20,9 +21,8 @@ python scripts/evaluate.py</code></pre>
   <section class="report" aria-labelledby="results-title">
     <header class="report__head">
       <h2 id="results-title">Results on {{ metrics.test_messages }} held-out customer messages</h2>
-      {% set training = metrics.get('training') or {} %}
-      {% set epochs = training.get('epochs') %}
-      <p class="muted small">{{ metrics.responses_in_bank }} replies in the bank; the matcher shortlists {{ metrics.depth }}{% if training %} and the re-ranker, {{ training.get('model_name', '') }}{% if epochs %} trained for {{ epochs }} epoch{{ '' if epochs == 1 else 's' }}{% endif %}, orders them{% endif %}. Each rate has a 95% interval because the test set is small.</p>
+      {% set training = metrics.training %}
+      <p class="muted small">{{ metrics.responses_in_bank }} replies in the bank; the matcher shortlists {{ metrics.depth }} and the re-ranker, {{ training.model_name }} trained for {{ training.epochs }} epoch{{ '' if training.epochs == 1 else 's' }}, orders them. Each rate has a 95% interval because the test set is small.</p>
     </header>
 
     <dl class="kpis">
@@ -33,15 +33,22 @@ python scripts/evaluate.py</code></pre>
     </dl>
 
     <div class="report__grid">
-      <figure class="panel panel--chart">
+      <figure class="panel">
         <h3>Exact reply found</h3>
-        {{ charts.hit_rate|safe }}
+        {% for key in ['top1', 'top%d' % k] %}
+        <p class="muted small">{{ 'Top-1' if key == 'top1' else 'Top-%d' % k }}</p>
+        <ul class="split">
+          {% for label, block in methods %}{{ bar(label, block[key].rate, pct(block[key])) }}{% endfor %}
+        </ul>
+        {% endfor %}
         <figcaption>Top-1 is the first choice; top-{{ k }} counts the right reply anywhere in the shortlist.</figcaption>
       </figure>
-      <figure class="panel panel--chart">
+      <figure class="panel">
         <h3>Word overlap with the true reply</h3>
-        {{ charts.token_f1|safe }}
-        <figcaption>Partial credit for near-identical replies, which exact matching misses.</figcaption>
+        <ul class="split">
+          {% for label, block in methods %}{{ bar(label, block.token_f1, '%.2f'|format(block.token_f1)) }}{% endfor %}
+        </ul>
+        <figcaption>Mean token F1, from 0 (no shared words) to 1 (the same words): partial credit for near-identical replies, which exact matching misses.</figcaption>
       </figure>
     </div>
 
@@ -50,14 +57,8 @@ python scripts/evaluate.py</code></pre>
       <table class="methods">
         <thead><tr><th scope="col">Method</th><th scope="col" class="num">Top-1</th><th scope="col" class="num">95% interval</th><th scope="col" class="num">Top-{{ k }}</th><th scope="col" class="num">Token F1</th></tr></thead>
         <tbody>
-          {% set rows = [
-            ('Matcher + BERT re-ranker (what the app returns)', metrics.app, 'app'),
-            ('Matcher alone', metrics.matcher, ''),
-            ('TF-IDF reply match (baseline)', metrics.baselines.tfidf_response, ''),
-            ('TF-IDF nearest question (baseline)', metrics.baselines.tfidf_question, ''),
-          ] %}
-          {% for label, block, kind in rows %}
-          <tr{% if kind == 'app' %} class="is-chosen"{% endif %}>
+          {% for label, block in methods %}
+          <tr{% if loop.first %} class="is-chosen"{% endif %}>
             <th scope="row">{{ label }}</th>
             <td class="num">{{ pct(block.top1) }}</td>
             <td class="num muted">{{ ci(block.top1) }}</td>
@@ -72,18 +73,20 @@ python scripts/evaluate.py</code></pre>
     <div class="report__grid">
       <div class="panel">
         <h3>How the app chose its replies</h3>
-        {% set labels = {'agreement': 'BERT kept the closest reply', 'reranked': 'BERT chose another reply from the shortlist', 'semantic': 'Matcher alone'} %}
         <ul class="split">
           {% for method, r in metrics.app.answered_by.items() %}
-          <li><span class="split__label"><span class="method method--{{ method }}">{{ labels.get(method, method) }}</span></span><span class="split__bar"><span style="width: {{ '%.1f'|format(r.rate * 100) }}%"></span></span><span class="split__value">{{ pct(r) }}</span></li>
+          {% set label %}<span class="method method--{{ method }}">{{ method_labels[method] }}</span>{% endset %}
+          {{ bar(label, r.rate, pct(r)) }}
           {% endfor %}
         </ul>
         <p class="hint">The matcher shortlists the closest replies; BERT reads the message with each one and scores how well it answers.</p>
       </div>
-      <figure class="panel panel--chart">
+      <figure class="panel">
         <h3>Ways of combining the two models</h3>
-        {{ charts.rules|safe }}
-        <figcaption>The app uses {{ metrics.rules.in_use|lower }}, chosen on the validation messages before the test messages were scored.</figcaption>
+        <ul class="split">
+          {% for label, r in metrics.rules.options.items() %}{{ bar(label ~ (' (in use)' if label == metrics.rules.in_use else ''), r.test_top1.rate, pct(r.test_top1)) }}{% endfor %}
+        </ul>
+        <figcaption>Exact reply found on the test messages. The rule in use was chosen on the validation messages, before the test messages were scored.</figcaption>
       </figure>
     </div>
   </section>

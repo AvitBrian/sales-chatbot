@@ -14,11 +14,11 @@ services:
     profiles: [tools]
     environment:
       HF_HUB_OFFLINE: "0"
-    command: python scripts/train.py --model-name distilbert-base-uncased --extra-pairs 2000
+    command: python -m scripts.train --model-name distilbert-base-uncased --extra-pairs 2000
   evaluate:
     <<: *bot
     profiles: [tools]
-    command: python scripts/evaluate.py
+    command: python -m scripts.evaluate
 
 volumes:
   artifacts:

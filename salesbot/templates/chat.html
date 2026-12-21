@@ -39,5 +39,6 @@
 </div>
 
 {% if config.STATIC_SITE %}<script type="module" src="{{ url_for('static', filename='js/matcher.js') }}"></script>{% endif %}
+<script src="{{ url_for('static', filename='js/ask.js') }}"></script>
 <script src="{{ url_for('static', filename='js/chat.js') }}"></script>
 {% endblock %}
